@@ -626,13 +626,13 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .calc.zero{background:var(--card)}
 .calc[style]{color:#1d1b19}
 .calc.dark{color:#fff}
-.calc.today{box-shadow:inset 0 0 0 2px var(--accent)}
-.calc.sel{outline:3px solid var(--accent);outline-offset:1px}
+.calc.today{box-shadow:inset 0 0 0 2px var(--text)}  /* 今日：黒（ダークモードでは白）の枠 */
+.calc.sel{outline:3px solid var(--accent);outline-offset:1px;z-index:1}  /* 選んだ日：赤の外枠 */
 .calc .cald{position:absolute;left:5px;top:3px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .calc .caln{position:absolute;right:5px;top:3px;font-size:11px;font-weight:800;opacity:.8;font-variant-numeric:tabular-nums}
 .calc .calev{position:absolute;left:0;right:0;bottom:3px;display:flex;align-items:center;justify-content:center;gap:1px}
-.calc .calev small{font-size:10px;font-weight:800}
-.calc .calev .crown{transform:scale(.9)}
+.calc .calev small{font-size:10px;font-weight:800;margin-left:-3px}
+.calc .calev .crown{transform:scale(.8)}
 .calemb{display:inline-flex;line-height:0}
 .calft{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px}
 .callg{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
