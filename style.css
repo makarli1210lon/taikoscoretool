@@ -668,3 +668,8 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .gr-note{font-size:11px;margin-top:4px}
 .gr-tip{position:absolute;z-index:2;background:var(--text);color:var(--card);font-size:12px;line-height:1.5;padding:6px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.25);max-width:260px}
 .gr-tip .btn{display:block;width:100%;margin:6px 0 0;padding:4px 8px;font-size:12px;background:var(--card);color:var(--text);border-color:var(--card)}
+.grhd{display:flex;align-items:flex-start;gap:8px;margin-bottom:6px}
+.grht{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.grht b{font-size:15px;overflow-wrap:anywhere}.grht span{font-size:13px;font-weight:700}.grht .muted{font-size:12px;font-weight:400}
+.grbtns{display:flex;gap:4px;flex-shrink:0}.grbtns .btn{width:auto;margin:0;padding:4px 10px;font-size:12px}
+.grmsg{font-size:12px}.grmsg:empty{display:none}

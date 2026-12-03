@@ -132,7 +132,7 @@ function openDanImg(I) {
     }, 250);
   };
   bSave.onclick = () => { if (out) dimgSave(out, msg); };
-  bShare.onclick = () => { if (out) dimgShare(out, I, msg); };
+  bShare.onclick = () => { if (out) dimgShare(out, dimgShareText(I.d), msg); };
   const fit = () => {
     const box = ov.querySelector('.dimg-fit'), st = ov.querySelector('#dimgStage');
     const s = Math.min(box.clientWidth / 1920, box.clientHeight / 1080);
@@ -204,8 +204,7 @@ function dimgSave(out, msg) {
   dimgDownload(out.pngFile);
   msg.textContent = `${out.pngFile.name} を保存しました`;
 }
-function dimgShare(out, I, msg) {
-  const text = dimgShareText(I.d);
+function dimgShare(out, text, msg) {
   // スマホ：端末の共有メニューを画像と文面付きで開く（X を選ぶと投稿画面に入る）
   if (dimgMobile && dimgCanShare({ files: [out.jpgFile], text })) {
     navigator.share({ files: [out.jpgFile], text }).catch(e => { if (e.name !== 'AbortError') msg.textContent = '共有できませんでした：' + e.message; });

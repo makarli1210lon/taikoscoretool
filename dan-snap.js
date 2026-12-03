@@ -128,7 +128,7 @@ SNAP.collect = root => {
   const nodes = [];
   const walk = (el, depth) => {
     const cs = getComputedStyle(el);
-    if (cs.display === 'none') return;
+    if (cs.display === 'none' || (el.classList && el.classList.contains('snap-skip'))) return;   // snap-skip：画像に入れない（ボタンなど）
     const r = el.getBoundingClientRect();
     const n = { el, cs, x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, kids: [], tag: el.tagName.toLowerCase(), text: [] };
     if (n.tag === 'svg') { n.svg = el; return n; }
@@ -163,8 +163,12 @@ SNAP.image = src => {
   const p = new Promise(res => { const im = new Image(); im.decoding = 'sync'; im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
   SNAP.cache.set(src, p); return p;
 };
+// SVG を画像にするときは、ページの CSS（class や var(--…)）が届かないので、見た目に関わる値を要素ごとに書き込む
+SNAP.SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'opacity', 'font-size', 'font-family', 'font-weight', 'text-anchor', 'dominant-baseline', 'font-variant-numeric'];
 SNAP.svgImage = svg => {
   const c = svg.cloneNode(true);
+  const src = [svg, ...svg.querySelectorAll('*')], dst = [c, ...c.querySelectorAll('*')];
+  src.forEach((el, i) => { const cs = getComputedStyle(el); dst[i].setAttribute('style', SNAP.SVG_PROPS.map(k => `${k}:${cs.getPropertyValue(k)}`).join(';')); });
   c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   const r = svg.getBoundingClientRect();
   if (!c.getAttribute('width')) c.setAttribute('width', r.width);
@@ -327,7 +331,7 @@ SNAP.drawText = (ctx, k, alpha, cs) => {
  * ステージ（1920×1080 の要素）を Canvas に描く。
  *  アニメーションを止め、transform を外した状態で位置を測り、元に戻してから描く。
  */
-SNAP.render = async (stage, W = 1920, H = 1080) => {
+SNAP.render = async (stage, W = 1920, H = 1080, k = 1, bg = null) => {   // k：倍率（細かく描く）、bg：下地の色（角丸の外が透明にならないように）
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   await Promise.all([...stage.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
   stage.classList.add('snap-still');
@@ -350,8 +354,10 @@ SNAP.render = async (stage, W = 1920, H = 1080) => {
   };
   fill(tree);
   stage.classList.remove('snap-measure');
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
   const ctx = cv.getContext('2d');
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, cv.width, cv.height); }
+  ctx.scale(k, k);
   await SNAP.draw(ctx, tree, 1);
   stage.classList.remove('snap-still');
   return cv;

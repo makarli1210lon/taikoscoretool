@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const grSt = { g: {}, from: null, to: null, preset: 30, unit: 'day', lv: '', tip: null };
+const grSt = { g: {}, from: null, to: null, preset: 30, unit: 'day', lv: '', bm: 'miss', tip: null };
 const GR_PRESETS = [[7, '7日'], [30, '30日'], [90, '90日'], [365, '1年'], [0, '全期間']];
 const grDay = d => calDay(d);
 const grDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -54,7 +54,7 @@ function grByDay(recs, from, to) {
 }
 
 /* ---------- SVG の描画部品 ---------- */
-const GR_COL = { normal: '#0ead50', dan: '#0088c7', best: '#d9442b', band: 'rgba(14,173,80,.18)', red: '#d9442b', gold: '#c99a06' };
+const GR_COL = { normal: '#0ead50', dan: '#0088c7', danThin: 'rgba(0,136,199,.2)', best: '#d9442b', band: 'rgba(14,173,80,.18)', red: '#d9442b', gold: '#c99a06' };
 /** 縦軸：lin（等間隔）／log（0付近を広げる：log(1+v)）。ticks は目盛りの値 */
 function grYScale(min, max, kind, top, bottom) {
   const f = kind === 'log' ? v => Math.log1p(Math.max(0, v)) : v => v;
@@ -63,7 +63,9 @@ function grYScale(min, max, kind, top, bottom) {
 }
 function grTicks(min, max, kind) {
   if (kind === 'log') return [0, 1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000].filter(v => v >= min && v <= max);
-  const span = max - min || 1, step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].find(s => span / s <= 6) || Math.ceil(span / 6);
+  // 目盛りの間隔は 1・2・2.5・5 ×10ⁿ から、6本以内になるものを選ぶ
+  const span = max - min || 1, p10 = Math.pow(10, Math.floor(Math.log10(span / 6)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p10).find(s => span / s <= 6);
   const out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(6));
   return out;
 }
@@ -75,14 +77,15 @@ function grTicks(min, max, kind) {
  *  o.refs：横線 [{ y, label, color, dash }]、o.fail：この値以下を赤く塗る
  */
 function grSvg(o, W) {
-  const H = o.h || 240, L = 44, R = 12, T = 14, B = 30;
+  const fmt = o.y.fmt || (v => v);
+  const labW = Math.max(...grTicks(o.y.min, o.y.max, o.y.kind).map(v => String(fmt(v)).length), 2);
+  const H = o.h || 240, L = Math.max(36, 10 + labW * 7), R = 12, T = 14, B = 30;   // 左の余白は目盛りの文字数に合わせる
   const pw = W - L - R;
   const isT = o.x.type === 'time';
   const nX = isT ? grDays(o.x.from, o.x.to) + 1 : o.x.labels.length;
   const slot = pw / nX;
   const X = x => L + (isT ? (grDays(o.x.from, x) + 0.5) * slot : (x + 0.5) * slot);
   const Y = grYScale(o.y.min, o.y.max, o.y.kind, T, H - B);
-  const fmt = o.y.fmt || (v => v);
   let g = '';
   // 不合格の範囲・目盛り
   if (o.fail != null) { const y0 = Y(o.fail); g += `<rect x="${L}" y="${y0}" width="${pw}" height="${H - B - y0}" class="gr-fail"/>`; }
@@ -114,6 +117,11 @@ function grSvg(o, W) {
       d += ` H${W - R}`;
       g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"${s.dash ? ' stroke-dasharray="5 4"' : ''}/>`;
     } else {
+      if (s.thin) {   // 薄い細線（点・当たり判定なし）。1地点だけなら小さな点
+        g += pts.length > 1 ? `<polyline points="${pts.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`
+          : pts.map(p => `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="2.5" fill="${s.color}"/>`).join('');
+        return;
+      }
       if (s.kind === 'line' && pts.length > 1) g += `<polyline points="${pts.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${s.color}" stroke-width="2"${s.dash ? ' stroke-dasharray="5 4"' : ''}/>`;
       pts.forEach(p => { g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${s.r || 4}" fill="${s.hollow ? 'var(--card)' : s.color}" stroke="${s.color}" stroke-width="2"/>`; hits.push(p); });
     }
@@ -125,7 +133,7 @@ function grSvg(o, W) {
   byX.forEach((ps, k) => {
     const x = ps[0].cx != null ? ps[0].cx : X(isT ? k : Number(k)), tip = ps.map(p => p.tip).filter(Boolean).join('\n');
     const hw = slot * (ps[0].span || 1);
-    g += `<rect x="${x - hw / 2}" y="${T}" width="${hw}" height="${H - B - T}" class="gr-hit" data-tip="${esc(tip)}"${ps[0].day ? ` data-tday="${ps[0].day}"` : ''} data-tx="${x}"/>`;
+    g += `<rect x="${x - hw / 2}" y="${T}" width="${hw}" height="${H - B - T}" class="gr-hit" data-tip="${esc(tip)}"${ps[0].day ? ` data-tday="${ps[0].day}"` : ''}${ps[0].rec ? ` data-trec="${esc(ps[0].rec)}"` : ''} data-tx="${x}"/>`;
   });
   return `<svg class="gr" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">${g}</svg>`;
 }
@@ -133,19 +141,32 @@ function grSvg(o, W) {
 /* ---------- 各グラフ ---------- */
 /** ① 日別自己ベスト（可＋不可）：点＝その日の最少、階段＝その日までの自己ベスト */
 function grBest(scope, from, to) {
-  const s = getSong(scope.id), all = grNormalRecs(scope).filter(r => r.ok != null && r.bad != null);
+  const s = getSong(scope.id), score = grSt.bm === 'score';
+  // 可＋不可は少ないほど良い、スコアは多いほど良い
+  const val = score ? r => r.score : r => r.ok + r.bad;
+  const better = score ? (a, b) => a > b : (a, b) => a < b;
+  const all = grNormalRecs(scope).filter(r => score ? r.score != null : r.ok != null && r.bad != null);
   const sorted = [...all].sort((a, b) => ts(a.playedAt) - ts(b.playedAt));
   let best = null; const steps = [];
-  sorted.forEach(r => { const v = r.ok + r.bad, k = grDay(r.playedAt); if (best == null || v < best) { best = v; if (k <= to) steps.push({ x: k < from ? from : k, y: v }); } });
+  sorted.forEach(r => { const v = val(r), k = grDay(r.playedAt); if (best == null || better(v, best)) { best = v; if (k <= to) steps.push({ x: k < from ? from : k, y: v }); } });
   // 期間より前に出したベストは、期間の最初の値としてまとめる
   const st2 = []; steps.forEach(p => { if (st2.length && st2[st2.length - 1].x === p.x) st2[st2.length - 1] = p; else st2.push(p); });
   const days = grByDay(all, from, to), dots = [];
-  days.forEach((rs, k) => { const m = rs.reduce((a, r) => Math.min(a, r.ok + r.bad), Infinity), b = rs.find(r => r.ok + r.bad === m);
-    dots.push({ x: k, y: m, day: k, tip: `${k.slice(5).replace('-', '/')}　その日の最少 ${m}（可${b.ok}・不可${b.bad}）・${rs.length}回` }); });
+  days.forEach((rs, k) => {
+    const b = rs.reduce((a, r) => !a || better(val(r), val(a)) ? r : a, null), m = val(b);
+    const d = k.slice(5).replace('-', '/');
+    dots.push({ x: k, y: m, day: k, rec: b.id, tip: score ? `${d}　その日の最高 ${fmtN(m)}点（可${b.ok ?? '—'}・不可${b.bad ?? '—'}）・${rs.length}回` : `${d}　その日の最少 ${m}（可${b.ok}・不可${b.bad}）・${rs.length}回` });
+  });
   if (!dots.length && !st2.length) return null;
   const vals = dots.map(p => p.y).concat(st2.map(p => p.y));
-  return { x: { type: 'time', from, to }, y: { min: 0, max: Math.max(5, ...vals), kind: 'log' },
-    series: [{ kind: 'step', pts: st2, color: GR_COL.best }, { kind: 'dots', pts: dots.sort((a, b) => a.x < b.x ? -1 : 1), color: GR_COL.normal }],
+  const series = [{ kind: 'step', pts: st2, color: GR_COL.best }, { kind: 'dots', pts: dots.sort((a, b) => a.x < b.x ? -1 : 1), color: GR_COL.normal }];
+  if (score) {
+    const lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max(2000, (hi - lo) * 0.08);
+    const man = v => { const x = v / 10000; return (Number.isInteger(x) ? x : +x.toFixed(2)) + '万'; };
+    return { x: { type: 'time', from, to }, y: { min: Math.max(0, Math.floor((lo - pad) / 1000) * 1000), max: Math.ceil((hi + pad) / 1000) * 1000, kind: 'lin', fmt: man },
+      series, legend: [['dot', GR_COL.normal, 'その日の最高スコア'], ['line', GR_COL.best, 'その日までの自己ベスト']], note: '上に行くほど良い' };
+  }
+  return { x: { type: 'time', from, to }, y: { min: 0, max: Math.max(5, ...vals), kind: 'log' }, series,
     legend: [['dot', GR_COL.normal, 'その日の最少（可＋不可）'], ['line', GR_COL.best, 'その日までの自己ベスト']],
     note: s ? `${s.maxCombo ? `${s.maxCombo}ノーツ・` : ''}下に行くほど良い。0〜10付近を広げて表示しています` : '' };
 }
@@ -201,22 +222,34 @@ function grDanLeft(scope, from, to) {
     const mx = at.map((v, i) => v.length ? { x: i, y: Math.max(...v), tip: `${stages[i][0]}　最高 ${Math.max(...v)}（${v.length}回）` } : { x: i, y: null });
     const av = at.map((v, i) => { const l = v.slice(-10); return l.length ? { x: i, y: l.reduce((a, b) => a + b, 0) / l.length, tip: `${stages[i][0]}　直近${l.length}回平均 ${(l.reduce((a, b) => a + b, 0) / l.length).toFixed(1)}` } : { x: i, y: null }; });
     if (!recs.length) return { c, empty: true };
+    // 直近10回の挑戦それぞれの推移（薄い青の細線。到達した地点まで）
+    const each = recs.slice(-10).map(r => {
+      const n = danPlayed(r); let used = 0;
+      return stages.map(([, k, need], i) => {
+        if (n < need) return { x: i, y: null };
+        used = 0; for (let j = 0; j < k; j++) used += danTrackVal(r.tracks[j], c.type, charts[j]) || 0;
+        return { x: i, y: red - used };
+      }).filter(p => p.y != null);
+    });
     // 大きく不合格になった回で縦軸が伸びすぎないよう、下は「条件の値の分だけ下」までにする（はみ出す点は下端に置き、吹き出しは実際の値）
     const floor = -Math.max(3, red);
-    [mx, av].forEach(arr => arr.forEach(p => { if (p.y != null && p.y < floor) p.y = floor; }));
+    [mx, av, ...each].forEach(arr => arr.forEach(p => { if (p.y != null && p.y < floor) p.y = floor; }));
     const vals = mx.concat(av).map(p => p.y).filter(v => v != null);
     const refs = [{ y: 1, label: '赤合格の限界', color: GR_COL.red, below: true }];
     if (gold && c.gold != null) refs.push({ y: red - Number(c.gold) + 1, label: '金合格の限界', color: GR_COL.gold, dash: true });
     return { c, o: { x: { type: 'cat', labels: stages.map(s => s[0]) }, y: { min: Math.min(0, ...vals), max: Math.max(red, ...vals), kind: 'lin' }, h: 210, fail: 0, refs,
-      series: [{ kind: 'line', pts: mx, color: GR_COL.dan }, { kind: 'line', pts: av, color: GR_COL.dan, dash: true, hollow: true, r: 3.5 }],
-      legend: [['line', GR_COL.dan, '最高'], ['dash', GR_COL.dan, '直近10回平均']] } };
+      series: [...each.map(pts => ({ kind: 'line', pts, color: GR_COL.danThin, thin: true })), { kind: 'line', pts: mx, color: GR_COL.dan }, { kind: 'line', pts: av, color: GR_COL.dan, dash: true, hollow: true, r: 3.5 }],
+      legend: [['line', GR_COL.dan, '最高'], ['dash', GR_COL.dan, '直近10回平均'], ['line', GR_COL.danThin, '直近10回の各挑戦']] } };
   });
 }
 
 /* ---------- 画面 ---------- */
 const GR_LIST = { chart: [['best', '日別自己ベスト'], ['count', 'プレイ回数'], ['rate', '平均良率']], dan: [['left', '到達時点の残り'], ['count', '挑戦回数']], all: [['count', 'プレイ回数'], ['rate', '平均良率']] };
 function grLegend(lg) {
-  return `<div class="gr-lg">${(lg || []).map(([k, c, t]) => `<span><i class="gr-k ${k}" style="--c:${c}"></i>${esc(t)}</span>`).join('')}</div>`;
+  const key = (k, c) => k === 'dot' ? `<svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="${c}"/></svg>`
+    : k === 'bar' || k === 'band' ? `<svg width="16" height="10"><rect width="16" height="10" rx="2" fill="${c}"/></svg>`
+    : `<svg width="18" height="6"><line x1="0" x2="18" y1="3" y2="3" stroke="${c}" stroke-width="2.5"${k === 'dash' ? ' stroke-dasharray="4 3"' : ''}/></svg>`;
+  return `<div class="gr-lg">${(lg || []).map(([k, c, t]) => `<span>${key(k, c)}${esc(t)}</span>`).join('')}</div>`;
 }
 /** カレンダー画面のグラフタブの中身（描画は grDraw で幅を測ってから） */
 function grHtml(scope) {
@@ -230,6 +263,7 @@ function grHtml(scope) {
   let opts = '';
   if (which === 'count') opts = (scope.kind === 'all' ? `<div class="seg calmode"><button data-cm="normal" class="${calSt.mode === 'normal' ? 'on' : ''}">通常の演奏</button><button data-cm="dan" class="${calSt.mode === 'dan' ? 'on' : ''}">段位道場</button></div>` : '')
     + `<div class="seg grunit">${[['day', '日ごと'], ['week', '週ごと'], ['month', '月ごと']].map(([k, l]) => `<button data-gu="${k}" class="${grSt.unit === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  if (which === 'best') opts = `<div class="seg grunit">${[['miss', '可＋不可'], ['score', 'スコア']].map(([k, l]) => `<button data-gb="${k}" class="${grSt.bm === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (which === 'rate' && scope.kind === 'all') opts = `<label class="grlv">★の絞り込み <select id="grLv">${grLvOptions().map(([v, l]) => `<option value="${v}"${grSt.lv === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
   return `${sel}${range}${opts}<div id="grBody"></div>`;
 }
@@ -245,28 +279,34 @@ function grDraw(scope) {
   const empty = '<div class="card muted">この期間の記録がありません。期間を広げると表示されます。</div>';
   if (which === 'left') {
     const gs = grDanLeft(scope, from, to);
-    host.innerHTML = gs.length ? gs.map(x => `<div class="card grcard"><h3>${esc(DAN_COND[x.c.type])}　${x.c.red}未満</h3>
+    host.innerHTML = gs.length ? gs.map(x => `<div class="card grcard">${grHead(scope, `到達時点の残り：${DAN_COND[x.c.type]} ${x.c.red}未満`, !x.empty)}
       ${x.empty ? '<div class="muted">この期間の挑戦がありません。</div>' : grSvg(x.o, W - 24) + grLegend(x.o.legend) + `<div class="muted gr-note">1＝赤合格の限界、0以下（赤い範囲）＝不合格。到達した挑戦だけで計算します</div>`}</div>`).join('')
       : '<div class="card muted">この段位には、3曲合計の「未満」の条件がありません。</div>';
   } else {
     const o = which === 'best' ? grBest(scope, from, to) : which === 'rate' ? grRate(scope, from, to) : grCount(scope, from, to);
     const dots = o ? o.series.reduce((a, s) => a + s.pts.filter(p => p.y != null).length, 0) : 0;
     host.innerHTML = !o ? empty : dots < 2 && which !== 'count' ? '<div class="card muted">記録が増えるとグラフが表示されます（この期間は1日分だけです）。</div>'
-      : `<div class="card grcard">${grSvg(o, W - 24)}${grLegend(o.legend)}${o.note ? `<div class="muted gr-note">${esc(o.note)}</div>` : ''}</div>`;
+      : `<div class="card grcard">${grHead(scope, grTitle(scope, which), true)}${grSvg(o, W - 24)}${grLegend(o.legend)}${o.note ? `<div class="muted gr-note">${esc(o.note)}</div>` : ''}</div>`;
   }
+  grPrepareImages(scope, host);
   // 吹き出し
   host.querySelectorAll('.gr-hit').forEach(h => h.onclick = e => {
     e.stopPropagation();
     host.querySelectorAll('.gr-tip').forEach(t => t.remove());
     const card = h.closest('.grcard'), svg = h.ownerSVGElement, r = svg.getBoundingClientRect(), cr = card.getBoundingClientRect();
     const tip = document.createElement('div'); tip.className = 'gr-tip';
-    tip.innerHTML = esc(h.dataset.tip).replace(/\n/g, '<br>') + (h.dataset.tday ? `<button class="btn sub small" data-goday="${h.dataset.tday}">この日を見る</button>` : '');
+    tip.className = 'gr-tip snap-skip';
+    tip.innerHTML = esc(h.dataset.tip).replace(/\n/g, '<br>') + (h.dataset.trec ? `<button class="btn sub small" data-gorec="${esc(h.dataset.trec)}">このプレイを見る</button>` : '')
+      + (h.dataset.tday ? `<button class="btn sub small" data-goday="${h.dataset.tday}">この日を見る</button>` : '');
     card.appendChild(tip);
     const x = r.left - cr.left + Number(h.dataset.tx) * r.width / svg.viewBox.baseVal.width;
     tip.style.left = Math.max(6, Math.min(cr.width - tip.offsetWidth - 6, x - tip.offsetWidth / 2)) + 'px';
     tip.style.top = (r.top - cr.top + 4) + 'px';
     const b = tip.querySelector('[data-goday]');
     if (b) b.onclick = () => { calSt.tab = 'cal'; calSt.sel = b.dataset.goday; calSt.ym = b.dataset.goday.slice(0, 7); render(); };
+    const pr = tip.querySelector('[data-gorec]');
+    // 段位内のプレイ（id に # を含む）は挑戦結果の画面へ
+    if (pr) pr.onclick = () => { const id = pr.dataset.gorec; if (id.includes('#')) openDanRec(id.split('#')[0]); else recPush({ t: 'play', id }); };
   });
 }
 function grBind(scope) {
@@ -274,9 +314,52 @@ function grBind(scope) {
   document.querySelectorAll('[data-gg]').forEach(b => b.onclick = () => { grSt.g[scope.kind] = b.dataset.gg; render(); });
   document.querySelectorAll('[data-gp]').forEach(b => b.onclick = () => { grSetPreset(Number(b.dataset.gp), first()); render(); });
   document.querySelectorAll('[data-gu]').forEach(b => b.onclick = () => { grSt.unit = b.dataset.gu; render(); });
+  document.querySelectorAll('[data-gb]').forEach(b => b.onclick = () => { grSt.bm = b.dataset.gb; render(); });
   const f = $('#grFrom'), t = $('#grTo');
   if (f) f.onchange = () => { if (f.value) { grSt.from = f.value; grSt.preset = null; render(); } };
   if (t) t.onchange = () => { if (t.value) { grSt.to = t.value; grSt.preset = null; render(); } };
   if ($('#grLv')) $('#grLv').onchange = e => { grSt.lv = e.target.value; render(); };
   grDraw(scope);
+}
+
+/* ---------- グラフの画像（保存・共有） ---------- */
+function grScopeName(scope) {
+  if (scope.kind === 'chart') { const s = getSong(scope.id); return s ? songName(s) : ''; }
+  if (scope.kind === 'dan') { const d = danById(scope.id); return d ? `${d.version || ''}${d.name}` : ''; }
+  return 'すべての記録';
+}
+function grTitle(scope, which) {
+  const nm = { best: grSt.bm === 'score' ? '日別自己ベスト（スコア）' : '日別自己ベスト（可＋不可）', count: scope.kind === 'dan' || (scope.kind === 'all' && calSt.mode === 'dan') ? '挑戦回数' : 'プレイ回数', rate: '平均良率' }[which] || '';
+  return nm + (which === 'count' ? `（${{ day: '日', week: '週', month: '月' }[grSt.unit]}ごと）` : '') + (which === 'rate' && scope.kind === 'all' && grSt.lv ? `（${grLvOptions().find(o => o[0] === grSt.lv)[1]}）` : '');
+}
+const grPeriod = () => `${grSt.from.replace(/-/g, '/')}〜${grSt.to.slice(5).replace('-', '/')}`;
+/** カードの見出し：何のグラフか・期間（画像にも入る）と、保存・共有ボタン（画像には入れない） */
+function grHead(scope, title, btns) {
+  return `<div class="grhd"><div class="grht"><b>${esc(grScopeName(scope))}</b><span>${esc(title)}</span><span class="muted">${grPeriod()}</span></div>
+    ${btns ? `<div class="grbtns snap-skip"><button class="btn sub small" data-gsave disabled>保存</button><button class="btn sub small" data-gshare disabled>共有</button></div>` : ''}</div>
+    <div class="grmsg muted snap-skip"></div>`;
+}
+/** 表示したグラフを先に画像にしておく（押した瞬間に共有しないとスマホで止められるため） */
+function grPrepareImages(scope, host) {
+  const my = (grPrepareImages.seq = (grPrepareImages.seq || 0) + 1);
+  setTimeout(async () => {
+    for (const card of host.querySelectorAll('.grcard')) {
+      const bs = card.querySelector('[data-gsave]'), bh = card.querySelector('[data-gshare]'), msg = card.querySelector('.grmsg');
+      if (!bs) continue;
+      try {
+        card.querySelectorAll('.gr-tip').forEach(t => t.remove());
+        const r = card.getBoundingClientRect(), k = Math.max(2, 1080 / r.width);
+        const cv = await SNAP.render(card, Math.ceil(r.width), Math.ceil(r.height), k, getComputedStyle(document.body).backgroundColor);
+        if (my !== grPrepareImages.seq || !card.isConnected) return;
+        const png = await SNAP.blob(cv, 'image/png'), jpg = await SNAP.blob(cv, 'image/jpeg', 0.92);
+        const t = card.querySelector('.grht span').textContent.replace(/（.*?）/g, '');
+        const n = new Date(), fn = `taiko_graph_${grScopeName(scope)}_${t}_${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())}`.replace(/[\\/:*?"<>|\s［］]+/g, '');
+        const out = { png, jpg, pngFile: new File([png], fn + '.png', { type: 'image/png' }), jpgFile: new File([jpg], fn + '.jpg', { type: 'image/jpeg' }) };
+        const text = `${db.player.name || db.player.id || ''}さんの${grScopeName(scope)}　${card.querySelector('.grht span').textContent}`;
+        bs.disabled = bh.disabled = false;
+        bs.onclick = () => dimgSave(out, msg);
+        bh.onclick = () => dimgShare(out, text, msg);
+      } catch (e) { msg.textContent = '画像を作れませんでした'; }
+    }
+  }, 300);
 }
