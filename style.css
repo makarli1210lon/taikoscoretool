@@ -640,3 +640,31 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .caldet h3{margin:0 0 8px}
 .calevrow{display:flex;align-items:center;gap:8px;font-weight:700;padding:4px 0}
 @media (max-width:420px){.calc .caln{display:none}.calc .cald{font-size:11px}}
+
+/* ===== グラフ ===== */
+.grsel{margin:0 0 10px}.grsel button{font-size:13px}
+.grrange{padding:10px 12px}
+.grdates{display:flex;align-items:center;gap:6px}.grdates input{flex:1;min-width:0;margin:0}
+.grpre{display:flex;gap:4px;margin-top:8px}.grpre .btn{width:auto;margin:0;flex:1 1 0;padding:6px 2px;font-size:12px;white-space:nowrap}
+.grpre .btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.grunit{margin:0 0 10px}
+.grlv{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-weight:700;font-size:13px}.grlv select{flex:1;margin:0}
+.grcard{position:relative;padding:12px}
+.grcard h3{margin:0 0 6px;font-size:15px}
+.gr{display:block;max-width:100%;height:auto;overflow:visible}
+.gr text{font-size:11px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.gr .gr-yt{text-anchor:end}.gr .gr-xt{text-anchor:middle}.gr .gr-ref{text-anchor:end;font-weight:800}
+.gr .gr-grid{stroke:var(--line);stroke-width:1}.gr .gr-axis{stroke:var(--muted);stroke-width:1}
+.gr .gr-fail{fill:rgba(217,68,43,.10)}
+.gr .gr-hit{fill:transparent;cursor:pointer}
+.gr-lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12px;color:var(--muted)}
+.gr-lg span{display:inline-flex;align-items:center;gap:5px}
+.gr-k{display:inline-block;width:16px;height:10px}
+.gr-k.dot{width:10px;border-radius:50%;background:var(--c)}
+.gr-k.line{height:0;border-top:2px solid var(--c)}
+.gr-k.dash{height:0;border-top:2px dashed var(--c)}
+.gr-k.bar{background:var(--c);border-radius:2px}
+.gr-k.band{background:var(--c);border-radius:3px}
+.gr-note{font-size:11px;margin-top:4px}
+.gr-tip{position:absolute;z-index:2;background:var(--text);color:var(--card);font-size:12px;line-height:1.5;padding:6px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.25);max-width:260px}
+.gr-tip .btn{display:block;width:100%;margin:6px 0 0;padding:4px 8px;font-size:12px;background:var(--card);color:var(--text);border-color:var(--card)}

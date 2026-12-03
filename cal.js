@@ -1,4 +1,4 @@
-/* 太鼓スコア記録：カレンダー・グラフ（グラフは準備中）
+/* 太鼓スコア記録：カレンダー・グラフ（グラフの中身は graph.js）
  *  scope = { kind:'chart', id } 譜面ごと（通常の演奏）／{ kind:'dan', id } 段位ごと（挑戦）／{ kind:'all' } すべて（通常・段位を切り替え）
  *  マスの色はその日の回数、アイコンはその日に更新した王冠・合格（2つ以上あれば上位を出して「+件数」）
  */
@@ -80,7 +80,7 @@ function viewCal(scope, back) {
   else head = `<div class="card calhd"><b>すべての記録</b></div>`;
   const tabs = `<div class="tabs"><button data-ct="cal" class="${calSt.tab === 'cal' ? 'on' : ''}">📅 カレンダー</button><button data-ct="graph" class="${calSt.tab === 'graph' ? 'on' : ''}">📈 グラフ</button></div>`;
   let body;
-  if (calSt.tab === 'graph') body = `<div class="card muted">グラフは準備中です。</div>`;
+  if (calSt.tab === 'graph') body = grHtml(scope);
   else {
     // 月曜始まりの6週以内
     const first = new Date(Y, M - 1, 1), days = new Date(Y, M, 0).getDate(), lead = (first.getDay() + 6) % 7;
@@ -128,4 +128,5 @@ function viewCal(scope, back) {
   document.querySelectorAll('[data-cchart]').forEach(el => el.onclick = () => recPush({ t: 'chart', id: el.dataset.cchart }));
   document.querySelectorAll('[data-drec]').forEach(el => el.onclick = () => openDanRec(el.dataset.drec));
   if (typeof bindPlayLinks === 'function') bindPlayLinks();
+  if (calSt.tab === 'graph') grBind(scope);
 }
