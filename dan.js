@@ -17,6 +17,9 @@ const isGaiden = d => !!d && d.kind === 'gaiden';
 const danVerLabel = d => isGaiden(d) ? d.title : d.version;
 /** 文章の中で使う名前（例：ニジイロ2026超人／外伝「挑戦!ホワイト玄人への道」） */
 const danFullName = d => !d ? '' : isGaiden(d) ? `外伝「${d.title}」` : `${d.version || ''}${d.name}`;
+/** 外伝の難易度の目安（例：五段／十段〜玄人）。指定がなければ空 */
+const danGuideText = d => { const g = (isGaiden(d) && d.guide) || []; return !g.length ? '' : g.length === 1 || g[0] === g[1] ? danName(g[0]) : `${danName(g[0])}〜${danName(g[1])}`; };
+const danGuideHtml = d => { const t = danGuideText(d); return t ? `<span class="gguide"><small>目安</small>${esc(t)}</span>` : ''; };
 const danTypeStyle = t => { const c = GAIDEN_TYPE_COLOR[t] || GAIDEN_TYPE_COLOR.special; return `--vc:${c};--vi:#fff`; };
 /** 外伝の開催状況：'soon' 開始前／'live' 開催中／'ended' 終了 */
 const gaidenState = d => { const t = danToday(); return d.start && d.start > t ? 'soon' : d.end && d.end < t ? 'ended' : 'live'; };

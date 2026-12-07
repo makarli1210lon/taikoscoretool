@@ -120,7 +120,8 @@ function normDan(d) {
     updatedAt: d.updatedAt || '', deleted: !!d.deleted };
   if (d.kind === 'gaiden') Object.assign(o, { kind: 'gaiden', version: '', gtype: d.gtype === 'revival' ? 'revival' : 'special', title: String(d.title || ''),
     start: d.start || null, end: d.end || null, qrId: d.qrId || null, linkId: d.linkId || null,
-    pend: [0, 1, 2].map(i => (Array.isArray(d.pend) && d.pend[i]) || null) });
+    pend: [0, 1, 2].map(i => (Array.isArray(d.pend) && d.pend[i]) || null),
+    guide: (Array.isArray(d.guide) ? d.guide : []).map(Number).filter(r => Number.isInteger(r) && r >= 0 && r <= 18).slice(0, 2) });
   return o;
 }
 function normTrack(t) {
@@ -275,7 +276,7 @@ function danCardHtml(d, sub) {
   const rp = !g && !(b && b.result !== 'fail') ? danRevivalPass(d) : null;
   const tag = g ? `<span class="gdtitle">${esc(d.title)}</span>` : `<span class="vtag" style="${danVerStyle(d.version)}">${esc(d.version)}</span>`;
   const gsub = g ? `<span class="vtag gtype" style="${danTypeStyle(d.gtype)}">${GAIDEN_TYPES[d.gtype]}</span>${gaidenState(d) === 'ended' ? '<span class="vtag gend">終了</span>' : gaidenState(d) === 'soon' ? '<span class="vtag gend">開始前</span>' : ''}` : '';
-  return `<div class="dcard ${danClass(d.rank, d.version)}" data-dcard="${esc(d.id)}"><div class="dtop${g ? ' gtop' : ''}" data-dtoggle="${esc(d.id)}">${danPlate(d.rank, false, d.version)}
+  return `<div class="dcard ${danClass(d.rank, d.version)}" data-dcard="${esc(d.id)}"><div class="dtop${g ? ' gtop' : ''}" data-dtoggle="${esc(d.id)}">${g && danGuideText(d) ? `<span class="gplw">${danPlate(d.rank, false, d.version)}${danGuideHtml(d)}</span>` : danPlate(d.rank, false, d.version)}
     ${g ? `<span class="gdhead">${tag}<span class="gdsub">${gsub}${danPeriodText(d) ? `<span class="muted">${esc(danPeriodText(d))}</span>` : ''}</span></span>` : tag}${sub ? `<span class="vsub muted">${esc(sub)}</span>` : ''}<span class="sp"></span>
     ${rp ? `<span class="revp" title="復活合格（外伝「${esc(rp.d.title)}」）">${danEmblem(rp.b.result, rp.b.frame)}<small>復活</small></span>` : danEmblem(b && b.result, b && b.frame)}
     ${d.videoUrl ? `<a class="ibtn yt" href="${esc(d.videoUrl)}" target="_blank" rel="noopener" title="お手本動画" aria-label="お手本動画">▶</a>` : '<span class="ibtn yt off" aria-hidden="true">▶</span>'}
@@ -554,7 +555,7 @@ function viewDanPage(id) {
   </div>`;
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ 段位一覧</button>
   <div class="card" style="margin-top:10px">
-    <div class="danhead">${danPlate(d.rank, true, d.version)}<div style="min-width:0"><div class="ver">${esc(danVerLabel(d))}</div>
+    <div class="danhead">${isGaiden(d) && danGuideText(d) ? `<span class="gplw">${danPlate(d.rank, true, d.version)}${danGuideHtml(d)}</span>` : danPlate(d.rank, true, d.version)}<div style="min-width:0"><div class="ver">${esc(danVerLabel(d))}</div>
       ${isGaiden(d) ? `<div class="gdsub" style="margin-top:2px"><span class="vtag gtype" style="${danTypeStyle(d.gtype)}">${GAIDEN_TYPES[d.gtype]}</span>
         ${danPeriodText(d) ? `<span class="muted">${esc(danPeriodText(d))}${{ ended: '（終了）', soon: '（開始前）', live: '（開催中）' }[gaidenState(d)]}</span>` : ''}</div>` : ''}
       <div style="margin-top:4px">${danEmblem(best && best.result, best && best.frame, true)}</div>

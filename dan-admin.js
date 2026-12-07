@@ -172,7 +172,7 @@ function viewGaidenDefs() {
     ${list.map(d => { const l = d.linkId && adDanById(d.linkId); return `<tr><td><div class="row" style="gap:6px">${danPlate(d.rank)}<b>${esc(d.title)}</b></div>
       <div style="margin-top:4px"><span class="vtag gtype" style="${danTypeStyle(d.gtype)}">${GAIDEN_TYPES[d.gtype]}</span>${st[gaidenState(d)]}
         ${d.qrId ? '<span class="badge b-ok">QRあり</span>' : '<span class="badge b-warn">QRなし</span>'}</div>
-      <div class="muted" style="font-size:12px">${esc(danPeriodText(d) || '期間未設定')}${l ? `<br>復活元：${esc(l.version + ' ' + l.name)}` : ''}</div></td>
+      <div class="muted" style="font-size:12px">${danGuideText(d) ? '目安：' + esc(danGuideText(d)) + '<br>' : ''}${esc(danPeriodText(d) || '期間未設定')}${l ? `<br>復活元：${esc(l.version + ' ' + l.name)}` : ''}</div></td>
       <td>${songs(d)}</td>
       <td style="font-size:12px">${d.soulRed != null ? `<div>魂ゲージ ${d.soulRed}%以上${d.soulGold != null && d.soulGold !== d.soulRed ? `（金 ${d.soulGold}%）` : ''}</div>` : ''}
         ${(d.conds || []).map(c => `<div>${esc(danCondText(c, 'red'))}</div><div class="gold-t">金：${esc(danCondText(c, 'gold'))}</div>`).join('')}</td>
@@ -190,6 +190,7 @@ function gaidenCopyLink(f) {
   const l = adDanById(f.linkId); if (!l) return;
   f.chartIds = [0, 1, 2].map(i => l.chartIds[i] || ''); f.pend = [null, null, null];
   f.soulRed = l.soulRed; f.soulGold = l.soulGold; f.conds = clone(l.conds || []);
+  if (!(f.guide || []).length && l.rank >= 0 && l.rank <= 18) f.guide = [l.rank];   // 目安が空なら復活元の段位を入れる
 }
 /** カツドンの復活：条件の値が復活元と同じか、ゆるいか（以上→同じか小さい、未満→同じか大きい） */
 function gaidenLooser(f, l) {
@@ -334,6 +335,8 @@ function viewDanFormAdmin() {
   const sync = () => {
     if (isG) {
       f.title = $('#gTitle').value.trim(); f.start = $('#gStart').value || null; f.end = $('#gEnd').value || null;
+      const g0 = $('#gGuide0').value, g1 = $('#gGuide1').value;
+      f.guide = g0 === '' ? [] : g1 === '' || g1 === g0 ? [+g0] : [+g0, +g1].sort((a, b) => a - b);
       f.videoUrl = $('#dfVideo').value.trim(); f.note = $('#dfNote').value;
       [0, 1, 2].forEach(i => { const s = adGetSong(f.chartIds[i]), el = $('#dfc' + i);
         if (el) el.innerHTML = s && !s.shoko ? '<span class="ng-t">初項が未登録です（プレイヤーはスコアを手入力することになります）</span>' : ''; });
@@ -444,6 +447,9 @@ function gaidenFormTop(f, link, katsu) {
     ${f.gtype === 'revival' ? `<label>復活元の段位</label><select id="gLink"><option value="">（選んでください）</option>${gaidenLinkOptions(f.linkId)}</select>
       <div class="muted" style="font-size:12px;margin-top:4px">復活元の課題曲と条件をそのまま使います。合格すると、復活元の段位に「復活合格」の印が薄く付きます（現在の段位・制覇状況には数えません）。
         条件が復活元と違う外伝は「特別」で登録してください。${katsu ? '' : 'カツドンの段位だけは、条件を同じかゆるく変更できます。'}</div>` : ''}
+    <label>難易度の目安（任意。1つだけなら右は「—」のまま）</label><div class="row" style="gap:6px;flex-wrap:nowrap">
+      <select id="gGuide0"><option value="">指定しない</option>${DAN_NAMES.map((n, r) => `<option value="${r}"${(f.guide || [])[0] === r ? ' selected' : ''}>${n}</option>`).join('')}</select><span>〜</span>
+      <select id="gGuide1"><option value="">—</option>${DAN_NAMES.map((n, r) => `<option value="${r}"${(f.guide || [])[1] === r ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <label>開催期間（終了日が未定なら空欄）</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="gStart" type="date" value="${esc(f.start || '')}"><span>〜</span><input id="gEnd" type="date" value="${esc(f.end || '')}"></div>
     <label>QRコード（公式ページで配布されている画像）</label>
     <div class="row" style="gap:10px;align-items:flex-start">
@@ -496,7 +502,7 @@ async function saveGaiden(del) {
     gold: c.scope === 'per' ? (Array.isArray(c.gold) ? c.gold.map((v, j) => v ?? c.red[j]) : c.red) : (c.gold ?? c.red) }));
   try {
     const res = await api('adminSaveDan', { adminKey, dan: { kind: 'gaiden', id: f.id, title: f.title, gtype: f.gtype, linkId: link ? link.id : null,
-      start: f.start, end: f.end, chartIds: f.chartIds.map(x => x || null), pend: f.pend,
+      start: f.start, end: f.end, guide: f.guide || [], chartIds: f.chartIds.map(x => x || null), pend: f.pend,
       soulRed: f.soulRed, soulGold: f.soulGold ?? f.soulRed, conds, videoUrl: f.videoUrl, note: f.note, deleted: !!del } });
     let dan = res.dan;
     if (!del && f.qrNew) {
