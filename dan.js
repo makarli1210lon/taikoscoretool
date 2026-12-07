@@ -7,12 +7,25 @@ const DAN_NAMES = ['五級', '四級', '三級', '二級', '一級', '初段', '
  *  -6 初級、-5 十級 … -1 六級、0 五級 … 18 達人、100 先鋒 … 104 大将（カツドン）
  */
 const DAN_RANK_NAME = Object.assign({ '-6': '初級', '-5': '十級', '-4': '九級', '-3': '八級', '-2': '七級', '-1': '六級' },
-  Object.fromEntries(DAN_NAMES.map((n, i) => [i, n])), { 100: '先鋒', 101: '次鋒', 102: '中堅', 103: '副将', 104: '大将' });
+  Object.fromEntries(DAN_NAMES.map((n, i) => [i, n])), { 100: '先鋒', 101: '次鋒', 102: '中堅', 103: '副将', 104: '大将', 200: '外伝' });
+/** 外伝（v2.10）：本編とは別のお題。rank は 200（プレートの文字は「外伝」）、version は空。title＝外伝名 */
+const GAIDEN_RANK = 200;
+const GAIDEN_TYPES = { revival: '復活', special: '特別' };
+const GAIDEN_TYPE_COLOR = { revival: '#1f8a68', special: '#7a55c8' };
+const isGaiden = d => !!d && d.kind === 'gaiden';
+/** 一覧などで段位名の横に出す名前：本編はバージョン名、外伝は外伝名 */
+const danVerLabel = d => isGaiden(d) ? d.title : d.version;
+/** 文章の中で使う名前（例：ニジイロ2026超人／外伝「挑戦!ホワイト玄人への道」） */
+const danFullName = d => !d ? '' : isGaiden(d) ? `外伝「${d.title}」` : `${d.version || ''}${d.name}`;
+const danTypeStyle = t => { const c = GAIDEN_TYPE_COLOR[t] || GAIDEN_TYPE_COLOR.special; return `--vc:${c};--vi:#fff`; };
+/** 外伝の開催状況：'soon' 開始前／'live' 開催中／'ended' 終了 */
+const gaidenState = d => { const t = danToday(); return d.start && d.start > t ? 'soon' : d.end && d.end < t ? 'ended' : 'live'; };
 const danName = rank => DAN_RANK_NAME[rank] || '';
 const danValidRank = r => Object.prototype.hasOwnProperty.call(DAN_RANK_NAME, r);
 const rng = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 /** 色の区分（プレートの色）：ニジイロ以降の5色と、旧作の色 */
-const DAN_CLASSIC = r => r < 0 ? 'c-ly' : r < 5 ? 'c-br' : r < 10 ? 'c-dg' : r < 15 ? 'c-rd' : r < 18 ? 'silver' : 'gold';
+// 玄人・名人・超人（c-sv）と達人（c-gd）は、グリーン以前のプレートに合わせた銀・金
+const DAN_CLASSIC = r => r < 0 ? 'c-ly' : r < 5 ? 'c-br' : r < 10 ? 'c-dg' : r < 15 ? 'c-rd' : r < 18 ? 'c-sv' : 'c-gd';
 /**
  * 段位テーマ：バージョンごとに、段位の数と色が違う
  *  ranks：上から下ではなく低い順。color：rank → 色の区分
@@ -36,7 +49,25 @@ const danVerMeta = ver => DAN_VER_META[ver] || null;
 const danThemeKey = ver => { const m = DAN_VER_META[ver]; return m && DAN_THEMES[m.theme] ? m.theme : 'nijiiro'; };
 const danTheme = ver => DAN_THEMES[danThemeKey(ver)];
 /** プレートの色の区分。ver を省くとニジイロ2020〜の色 */
-const danClass = (rank, ver) => (ver ? danTheme(ver) : DAN_THEMES.nijiiro).color(rank);
+const danClass = (rank, ver) => rank === GAIDEN_RANK ? 'gaiden' : (ver ? danTheme(ver) : DAN_THEMES.nijiiro).color(rank);
+/** バージョンの色：設定が無ければ名前から決める（ニジイロは灰色、カツドンは赤、色の名前のバージョンはその色） */
+const DAN_VER_COLORS = [['ニジイロ', '#8a8f98'], ['カツドン', '#d23a2a'], ['キミドリ', '#8cc63f'], ['モモイロ', '#f08cb4'], ['ソライロ', '#4fb3e8'],
+  ['ムラサキ', '#8a4fc9'], ['グリーン', '#2e9e4f'], ['ブルー', '#2f6fd6'], ['イエロー', '#e6b800'], ['レッド', '#e0473a'], ['ホワイト', '#c4c8cd']];
+const danVerDefaultColor = ver => { const v = String(ver || ''); const m = DAN_VER_COLORS.find(([k]) => v.includes(k)); return m ? m[1] : '#8a8f98'; };
+const danVerColor = ver => { const m = DAN_VER_META[ver]; return m && m.color ? m.color : danVerDefaultColor(ver); };
+/** 色の上に載せる文字の色（明るい色なら黒、暗い色なら白） */
+const danInk = hex => { const n = parseInt(String(hex).slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? '#1d1b19' : '#fff'; };
+const danVerStyle = ver => { const c = danVerColor(ver); return `--vc:${c};--vi:${danInk(c)}`; };
+/** 開催期間が終わったバージョンか（終了日の翌日から） */
+const danToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const danVerEnded = ver => { const m = DAN_VER_META[ver]; return !!(m && m.end && m.end < danToday()); };
+/** 最初に表示するバージョン：開催期間が終わっていないものの中で、開始日がいちばん新しいもの（無ければ並びの先頭） */
+function danDefaultVersion(vers) {
+  const live = vers.filter(v => !danVerEnded(v));
+  if (!live.length) return vers[0] || null;
+  const st = v => (DAN_VER_META[v] || {}).start || '';
+  return live.reduce((a, b) => st(b) > st(a) ? b : a, live[0]);
+}
 /** 開催期間の表示（2025/7/17〜2026/7/15、終了日なしは「〜」まで） */
 const danPeriodText = m => {
   if (!m || (!m.start && !m.end)) return '';
@@ -130,7 +161,9 @@ function danEval(dan, rec, charts) {
     out.conds.push(e);
   });
   const all = lv => (!out.soul || out.soul.pass[lv]) && out.conds.every(e => e.pass[lv]);
-  if (done) out.result = all('gold') ? 'gold' : all('red') ? 'red' : 'fail';
+  // 外伝で課題曲が不明（？？？）のまま3曲目まで演奏した記録は、曲が判明するまで合格にしない
+  out.unknown = charts.slice(0, played).some(c => !c) && isGaiden(dan);
+  if (done && !out.unknown) out.result = all('gold') ? 'gold' : all('red') ? 'red' : 'fail';
   if (out.result !== 'fail') out.frame = tracks.every(t => t.bad === 0) ? (tracks.every(t => t.ok === 0) ? 'rainbow' : 'gold') : 'silver';
   const fa = out.conds.map(e => e.failAt).filter(x => x != null);
   out.failAt = fa.length ? Math.min(...fa) : null;
@@ -244,7 +277,8 @@ function danBodyHtml(dan, charts, mode, opts) {
   return `<div class="dbody2${mode === 'gold' ? ' gmode' : ''}">${opts.noTracks ? '' : `
     <div class="dsec"><h3>課題曲</h3><span class="dsub">ノーツ数 <b>${dn(notes)}</b></span></div>
     <div class="dtracks">${charts.map((s, i) => `<div class="dtr t${i + 1}"${s && opts.chartLink ? ` data-chart="${esc(s.id)}"` : ''}><div class="dl"><div class="tno">${i + 1}曲目</div>
-      <div class="tt">${s ? cicon(s.course) + `<span>${esc(s.title)}</span>` : '<span class="muted">（楽曲が見つかりません）</span>'}</div></div>
+      <div class="tt">${s ? cicon(s.course) + `<span>${esc(s.title)}</span>` + (dan.pend && dan.pend[i] ? '<span class="pendtag" title="プレイヤーが登録した曲（管理者の確認待ち）">仮</span>' : '')
+        : isGaiden(dan) ? '<span class="unk">？？？</span>' : '<span class="muted">（楽曲が見つかりません）</span>'}</div></div>
       <div class="dr"><div>${s ? '★' + s.level : ''}</div><div>${s ? dn(s.maxCombo) : ''}</div></div></div>`).join('')}</div>`}
     <div class="dsec"><h3>合格条件</h3><div class="seg2" role="group"><button type="button" data-dmode="red" class="${mode === 'red' ? 'on red' : ''}">赤合格</button><button type="button" data-dmode="gold" class="${mode === 'gold' ? 'on gold' : ''}">金合格</button></div></div>
     <div class="dconds">

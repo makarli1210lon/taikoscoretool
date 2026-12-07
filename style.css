@@ -282,6 +282,9 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 .wood.silver{--wc:linear-gradient(135deg,#6f777e,#d9dee2 40%,#7d858c 58%,#c9ced2)}
 .wood.gold{--wc:linear-gradient(135deg,#b88a16,#ffe48a 42%,#d0a12a 60%,#fff1b8)}
 /* 旧作の段位カラー（ムラサキ〜グリーン・キミドリ・モモイロ・ソライロ・カツドン） */
+/* グリーン以前の銀・金：上が白く光り、右下へ暗くなる。銀は白〜灰、金は明るい黄に橙の筋 */
+.wood.c-sv{--wc:linear-gradient(160deg,#ffffff 0%,#eef2f3 22%,#dfe4e5 40%,#c2c8c9 62%,#a2a8a8 84%,#838685 100%)}
+.wood.c-gd{--wc:linear-gradient(160deg,#ffff94 0%,#ffdf00 20%,#f7c300 36%,#ffef42 52%,#e7b608 70%,#ce7d00 84%,#947100 100%)}
 .wood.c-ly{--wc:#F2C89B}.wood.c-dy{--wc:#F7B15F}.wood.c-br{--wc:#D2823F}.wood.c-dg{--wc:#3F3934}.wood.c-rd{--wc:#DB2903}
 /* 合否：エンブレム（合格）・文字（不合格・未挑戦） */
 .embw{display:inline-flex;vertical-align:middle;line-height:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18));flex-shrink:0}
@@ -294,7 +297,7 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 /* 段位一覧 */
 .dcard{--tint:var(--card);--edge:var(--line);background:var(--tint);border-top:4px solid var(--edge);border-radius:12px;padding:8px 10px;margin-bottom:10px}
 .dcard.kyu{--tint:#FFF3DA;--edge:#FFCF75}.dcard.low{--tint:#DDF0F3;--edge:#4AAABA}.dcard.high{--tint:#FCE3DF;--edge:#F55336}
-.dcard.silver{--tint:#E8ECEF;--edge:#9aa1a8}.dcard.gold{--tint:#F8EDCB;--edge:#d0a12a}
+.dcard.silver,.dcard.c-sv{--tint:#E8ECEF;--edge:#9aa1a8}.dcard.gold,.dcard.c-gd{--tint:#F8EDCB;--edge:#d0a12a}
 .dcard.c-ly{--tint:#FCF1E5;--edge:#F2C89B}.dcard.c-dy{--tint:#FEEDD8;--edge:#F7B15F}.dcard.c-br{--tint:#F6E6D8;--edge:#D2823F}
 .dcard.c-dg{--tint:#E7E5E3;--edge:#3F3934}.dcard.c-rd{--tint:#FBE0DA;--edge:#DB2903}
 .dtop{display:flex;align-items:center;gap:6px;min-height:42px}
@@ -393,7 +396,7 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 .chkline input{width:auto}
 .b-dan{color:#7a4fc9}
 @media (prefers-color-scheme:dark){
-  .dcard.kyu{--tint:#3a3020}.dcard.low{--tint:#1d3236}.dcard.high{--tint:#3b2320}.dcard.silver{--tint:#2b3033}.dcard.gold{--tint:#3a311d}
+  .dcard.kyu{--tint:#3a3020}.dcard.low{--tint:#1d3236}.dcard.high{--tint:#3b2320}.dcard.silver,.dcard.c-sv{--tint:#2b3033}.dcard.gold,.dcard.c-gd{--tint:#3a311d}
   .dcard.c-ly{--tint:#3a3026}.dcard.c-dy{--tint:#3b2f1c}.dcard.c-br{--tint:#36281b}.dcard.c-dg{--tint:#2a2826}.dcard.c-rd{--tint:#3d1f19}
   .dbody2{--pane:#221f1c;--lab:#f0b878;--val:#ff7b6b;--cbar:#4a3d14;--g1:#1d3a24;--g1t:#7fe09a;--g2:#1b2f47;--g2t:#8ec2ff;--g3:#45201d;--g3t:#ff9a90}
   .dbody2.gmode{--val:#f2c14e}
@@ -678,3 +681,62 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .grht b{font-size:15px;overflow-wrap:anywhere}.grht span{font-size:13px;font-weight:700}.grht .muted{font-size:12px;font-weight:400}
 .grbtns{display:flex;gap:4px;flex-shrink:0}.grbtns .btn{width:auto;margin:0;padding:4px 10px;font-size:12px}
 .grmsg{font-size:12px}.grmsg:empty{display:none}
+
+/* ===== 段位一覧：絞り込みパネル・実績パネル ===== */
+.dtitle{font-size:18px;margin:2px 2px 10px}
+.dpanel{padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.dprow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}
+.dlab{width:6.6em;flex-shrink:0;font-size:13px;color:var(--muted);font-weight:700;line-height:1.2}.dlab small{display:block;font-size:11px;font-weight:400}
+.danview{flex:1;display:flex;gap:4px;margin:0}.danview button{flex:1;padding:6px 10px;font-size:13px;white-space:nowrap}
+.dsel{display:flex;align-items:center;gap:8px}.dsel select{flex:1;margin:0;font-size:15px;font-weight:700}
+.vdot{flex-shrink:0;width:14px;height:34px;border-radius:5px;background:var(--vc)}
+.dper{font-size:12px;margin-top:-2px}
+.dcq{display:inline-flex;align-items:center;gap:4px}.dcq b{font-size:20px}.dcq svg{display:block}
+.vtag{display:inline-block;background:var(--vc);color:var(--vi);border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700;white-space:nowrap;margin-left:6px}
+.vsub{font-size:11px;margin-left:6px;white-space:nowrap}
+@media (max-width:420px){.dcard .vsub{display:none}}
+
+/* ===== 外伝（v2.10） ===== */
+/* 外伝のプレート：翠の板に濃い枠、金の内枠と四隅の金具 */
+.wood.gaiden{--gk:7px;--wc:linear-gradient(135deg,#f0cf55 0 var(--gk),rgba(0,0,0,0) var(--gk)),linear-gradient(225deg,#f0cf55 0 var(--gk),rgba(0,0,0,0) var(--gk)),
+    linear-gradient(45deg,#d9b23a 0 var(--gk),rgba(0,0,0,0) var(--gk)),linear-gradient(315deg,#d9b23a 0 var(--gk),rgba(0,0,0,0) var(--gk)),
+    linear-gradient(180deg,#4db590 0%,#2f8a69 52%,#20735a 100%);
+  border-color:#0d2620;border-radius:4px;
+  text-shadow:-1px -1px 0 #0d2620,1px -1px 0 #0d2620,-1px 1px 0 #0d2620,1px 1px 0 #0d2620,0 2px 2px rgba(0,0,0,.4);
+  box-shadow:0 2px 0 rgba(0,0,0,.25),inset 0 0 0 2px #163d33,inset 0 0 0 3px rgba(240,207,85,.9)}
+.wood.gaiden.lg{--gk:10px;box-shadow:0 2px 0 rgba(0,0,0,.25),inset 0 0 0 3px #163d33,inset 0 0 0 4px rgba(240,207,85,.9)}
+.wood.gaiden.sm{--gk:5px}
+.diplate.wood.gaiden{--gk:26px;border-radius:8px;
+  text-shadow:-3px -3px 0 #0d2620,3px -3px 0 #0d2620,-3px 3px 0 #0d2620,3px 3px 0 #0d2620,0 5px 5px rgba(0,0,0,.45);
+  box-shadow:0 6px 0 rgba(0,0,0,.3),0 10px 24px rgba(0,0,0,.35),inset 0 0 0 7px #163d33,inset 0 0 0 10px rgba(240,207,85,.9)}
+.diplate.wood.gaiden .dipv{text-shadow:-2px -2px 0 #0d2620,2px -2px 0 #0d2620,-2px 2px 0 #0d2620,2px 2px 0 #0d2620;max-width:860px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcard.gaiden{--tint:#DDF1E8;--edge:#2f8a69}
+@media (prefers-color-scheme:dark){.dcard.gaiden{--tint:#1b3129}}
+/* 一覧のカード：外伝名と、種類・期間 */
+.dtop.gtop{align-items:center}
+.gdhead{display:flex;flex-direction:column;min-width:0;gap:2px;margin-left:6px}
+.gdtitle{font-weight:800;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.gdsub{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px}
+.gdsub .vtag{margin-left:0;font-size:11px;padding:0 6px}
+.vtag.gend{--vc:var(--line);--vi:var(--muted)}
+.gfil{flex:1;margin:0;gap:4px}.gfil button{padding:6px 8px;font-size:13px}
+/* 復活合格：薄いエンブレムと「復活」 */
+.revp{position:relative;display:inline-flex;flex-direction:column;align-items:center;line-height:1}
+.revp .embw{opacity:.38;filter:grayscale(.2)}
+.revp small{position:absolute;bottom:-3px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:800;color:#1f8a68;background:var(--card);border-radius:4px;padding:0 3px;white-space:nowrap}
+.grev{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:6px 10px;background:var(--soft);border-radius:10px;font-size:13px}
+.grev .vtag{margin-left:0}
+/* 課題曲が不明（？？？）・仮登録 */
+.unk{font-weight:900;letter-spacing:.1em;color:var(--muted)}
+.pendtag{display:inline-block;margin-left:6px;font-size:10px;font-weight:800;color:#a86b00;border:1px solid #e0b25a;border-radius:4px;padding:0 4px;vertical-align:middle}
+.gpick{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;font:inherit;background:var(--card);color:var(--text);border:1px dashed var(--accent);border-radius:10px;padding:6px 10px;cursor:pointer}
+.gpick .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gpick .muted{margin-left:auto;font-size:12px;white-space:nowrap}
+/* QRコードの表示（白い背景で大きく） */
+.qr-ov{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px}
+.qr-box{background:#fff;color:#111;border-radius:16px;padding:16px;width:min(94vw,520px);max-height:96vh;overflow:auto;text-align:center}
+.qr-t{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;font-size:15px;margin-bottom:10px}
+.qr-img{display:flex;align-items:center;justify-content:center;min-height:200px;color:#555}
+.qr-img img{width:min(84vw,440px,70vh);height:auto;image-rendering:pixelated;background:#fff}
+.qr-n{font-size:12px;color:#444;margin:10px 0 4px;line-height:1.5}
+.qrprev{min-width:120px;min-height:60px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:#fff;padding:4px}
+.qrprev img{width:120px;height:auto;image-rendering:pixelated}

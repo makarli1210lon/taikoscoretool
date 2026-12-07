@@ -52,7 +52,7 @@ function calData(scope) {
 }
 
 const calEvIcon = (ev, px) => ev.kind === 'dan' ? `<span class="calemb">${danEmblemSvg(ev.res, ev.frame, px)}</span>` : crownHtml(ev.crown);
-const calEvText = ev => ev.kind === 'dan' ? `${esc(ev.d ? ev.d.name : '段位')}　${danLabel(ev.res, ev.frame)}` : `${esc(songName(ev.s))}　${CROWN_LABEL[ev.crown].replace('（目安）', '')}`;
+const calEvText = ev => ev.kind === 'dan' ? `${esc(ev.d ? (isGaiden(ev.d) ? danFullName(ev.d) : ev.d.name) : '段位')}　${danLabel(ev.res, ev.frame)}` : `${esc(songName(ev.s))}　${CROWN_LABEL[ev.crown].replace('（目安）', '')}`;
 
 /** 「すべて」の日の内容：譜面ごとにまとめる（回数・その日の最高スコアと王冠） */
 function calChartRows(ps) {
@@ -76,7 +76,7 @@ function viewCal(scope, back) {
   // 見出し：何のカレンダーか
   let head = '';
   if (scope.kind === 'chart') { const s = getSong(scope.id); head = s ? chartHead(s) : ''; }
-  else if (scope.kind === 'dan') { const d = danById(scope.id); head = d ? `<div class="card calhd"><span class="wood ${danClass(d.rank, d.version)} sm"><span class="wt">${esc(d.name)}</span></span><span class="muted">${esc(d.version)}</span></div>` : ''; }
+  else if (scope.kind === 'dan') { const d = danById(scope.id); head = d ? `<div class="card calhd"><span class="wood ${danClass(d.rank, d.version)} sm"><span class="wt">${esc(d.name)}</span></span><span class="muted">${esc(danVerLabel(d))}</span></div>` : ''; }
   else head = `<div class="card calhd"><b>すべての記録</b></div>`;
   const tabs = `<div class="tabs"><button data-ct="cal" class="${calSt.tab === 'cal' ? 'on' : ''}">📅 カレンダー</button><button data-ct="graph" class="${calSt.tab === 'graph' ? 'on' : ''}">📈 グラフ</button></div>`;
   let body;
@@ -106,7 +106,7 @@ function viewCal(scope, back) {
       let list = '';
       if (x && x.plays.length) {
         const ps = [...x.plays].sort((a, b) => ts(b.playedAt) - ts(a.playedAt));
-        list = D.mode === 'dan' ? ps.map(r => { const e = evalDanRec(r), d = danById(r.danId); return e ? `<div class="item tap" data-drec="${esc(r.id)}"><div class="row between" style="flex-wrap:nowrap"><b>${scope.kind === 'all' && d ? esc(d.name) + '　' : ''}<span class="num">${fmtDate(r.playedAt).slice(-5)}</span></b>${danEmblem(e.result, e.frame)}</div></div>` : ''; }).join('')
+        list = D.mode === 'dan' ? ps.map(r => { const e = evalDanRec(r), d = danById(r.danId); return e ? `<div class="item tap" data-drec="${esc(r.id)}"><div class="row between" style="flex-wrap:nowrap"><b>${scope.kind === 'all' && d ? esc(isGaiden(d) ? danFullName(d) : d.name) + '　' : ''}<span class="num">${fmtDate(r.playedAt).slice(-5)}</span></b>${danEmblem(e.result, e.frame)}</div></div>` : ''; }).join('')
           : scope.kind === 'chart' ? ps.slice(0, calSt.more ? ps.length : 10).map(r => recItem(r, true)).join('')
             + (ps.length > 10 && !calSt.more ? `<button class="btn sub small" id="calMore">残り${ps.length - 10}件を表示</button>` : '')
           : calChartRows(ps);

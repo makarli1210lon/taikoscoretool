@@ -11,13 +11,17 @@ const danSt = {
   form: null,           // 入力中の挑戦（写真の一時保管など）
   delOpen: false,
   thSrc: 'all',         // 理論値チェック・曲別理論値の対象：'all' 全て ／ 'dan' 段位のみ ／ 'normal' 通常演奏のみ
-  tgEdit: null          // 曲別の目標を編集中の段位ID
+  tgEdit: null,         // 曲別の目標を編集中の段位ID
+  gType: 'all',         // 外伝の種類の絞り込み：'all' ／ 'revival' 復活 ／ 'special' 特別
+  gLive: true           // 外伝：開催中（と開始前）だけを表示
 };
 let danStLoaded = false;
 function danPrefs() {
   if (danStLoaded) return; danStLoaded = true;
   try { const v = localStorage.getItem('taikoScore.incDan'); if (v != null) danSt.incDan = v === '1'; } catch (e) {}
   try { const v = localStorage.getItem('taikoScore.thSrc'); if (['all', 'dan', 'normal'].includes(v)) danSt.thSrc = v; } catch (e) {}
+  try { const v = localStorage.getItem('taikoScore.danView'); if (v === 'ver' || v === 'rank' || v === 'gaiden') danSt.view = v; } catch (e) {}
+  try { const v = JSON.parse(localStorage.getItem('taikoScore.gaidenFilter') || 'null'); if (v) { danSt.gType = v.type || 'all'; danSt.gLive = v.live !== false; } } catch (e) {}
 }
 function setThSrc(v) { danSt.thSrc = v; try { localStorage.setItem('taikoScore.thSrc', v); } catch (e) {} render(); }
 
@@ -110,10 +114,14 @@ function normDan(d) {
   if (!d || !d.id || d.rank == null) return null;
   const rank = Number(d.rank);
   if (!danValidRank(rank)) return null;   // 知らない段位番号（新しいサーバーのデータなど）は読み飛ばす
-  return { id: String(d.id), version: String(d.version || ''), rank, name: danName(rank),
+  const o = { id: String(d.id), version: String(d.version || ''), rank, name: danName(rank),
     chartIds: Array.isArray(d.chartIds) ? d.chartIds.slice(0, 3) : [], soulRed: nn(d.soulRed), soulGold: nn(d.soulGold),
     conds: Array.isArray(d.conds) ? d.conds.slice(0, 3) : [], videoUrl: isHttps(d.videoUrl) ? d.videoUrl : '', note: String(d.note || ''),
     updatedAt: d.updatedAt || '', deleted: !!d.deleted };
+  if (d.kind === 'gaiden') Object.assign(o, { kind: 'gaiden', version: '', gtype: d.gtype === 'revival' ? 'revival' : 'special', title: String(d.title || ''),
+    start: d.start || null, end: d.end || null, qrId: d.qrId || null, linkId: d.linkId || null,
+    pend: [0, 1, 2].map(i => (Array.isArray(d.pend) && d.pend[i]) || null) });
+  return o;
 }
 function normTrack(t) {
   if (!t || typeof t !== 'object') return null;
@@ -134,7 +142,10 @@ function normDanRec(r) {
     status: r.status === 'rejected' ? 'rejected' : 'ok', rejectReason: r.rejectReason || '', _seen: r._seen || null, _sv: r._sv || null };
 }
 const danById = id => cached('danIdx', () => new Map((db.dans || []).map(d => [d.id, d]))).get(id) || null;
-const liveDans = () => cached('liveDans', () => (db.dans || []).filter(d => !d.deleted));
+/** 本編のお題（外伝を除く） */
+const liveDans = () => cached('liveDans', () => (db.dans || []).filter(d => !d.deleted && !isGaiden(d)));
+/** 外伝のお題 */
+const gaidenDans = () => cached('gaidenDans', () => (db.dans || []).filter(d => !d.deleted && isGaiden(d)));
 /** バージョン名の一覧（数字を含めて新しい順） */
 const danVersions = () => cached('danVers', () => danSortVersions(new Set(liveDans().map(d => d.version))));
 const danOf = (ver, rank) => liveDans().find(d => d.version === ver && d.rank === rank) || null;
@@ -176,8 +187,25 @@ function mergeServerDans(list, full) {
   const inc = (list || []).map(normDan).filter(Boolean);
   if (full) db.dans = inc;
   else { const idx = new Map((db.dans || []).map((d, i) => [d.id, i])); inc.forEach(d => { const i = idx.get(d.id); if (i == null) db.dans.push(d); else db.dans[i] = d; }); }
+  applyGaidenProps();
   touch();
 }
+/* ----- 外伝の課題曲の仮登録（送信待ちのものは、サーバーから届いたお題にも重ねて表示する） ----- */
+function applyGaidenProps() {
+  (db.gaidenProps || []).forEach(p => {
+    const d = (db.dans || []).find(x => x.id === p.danId);
+    if (!d || !isGaiden(d) || d.chartIds[p.slot]) return;
+    while (d.chartIds.length < 3) d.chartIds.push(null);
+    d.chartIds[p.slot] = p.chartId; d.pend[p.slot] = { by: me(), at: p.at };
+  });
+}
+function addGaidenProp(d, slot, chartId) {
+  db.gaidenProps = (db.gaidenProps || []).filter(p => !(p.danId === d.id && p.slot === slot));
+  db.gaidenProps.push({ danId: d.id, slot, chartId, at: isoLocal() });
+  applyGaidenProps(); touch();
+}
+/** 送信が終わった仮登録を外す（サーバーは空欄の枠にだけ入れる。先に別の人の登録が届いていればそちらが残る） */
+function doneGaidenProps(sent) { const s = new Set(sent); db.gaidenProps = (db.gaidenProps || []).filter(p => !s.has(p)); }
 function mergeMyDanRecs(list) {
   db.danRecords = db.danRecords || [];
   const idx = new Map(db.danRecords.map(r => [r.id, r]));
@@ -240,41 +268,101 @@ function viewDan() {
 const danBestOf = danId => danBest(myDanRecs(danId));
 
 /* ----- 段位一覧 ----- */
+/** 段位一覧の1枚（バージョン別・段位別で共通）。バージョン名は色付きの札 */
+function danCardHtml(d, sub) {
+  const b = danBestOf(d.id), open = danSt.open.has(d.id), mode = danSt.mode[d.id] || 'red', g = isGaiden(d);
+  // 本編で未合格でも、復活した外伝に合格していれば「復活合格」として薄く表示する
+  const rp = !g && !(b && b.result !== 'fail') ? danRevivalPass(d) : null;
+  const tag = g ? `<span class="gdtitle">${esc(d.title)}</span>` : `<span class="vtag" style="${danVerStyle(d.version)}">${esc(d.version)}</span>`;
+  const gsub = g ? `<span class="vtag gtype" style="${danTypeStyle(d.gtype)}">${GAIDEN_TYPES[d.gtype]}</span>${gaidenState(d) === 'ended' ? '<span class="vtag gend">終了</span>' : gaidenState(d) === 'soon' ? '<span class="vtag gend">開始前</span>' : ''}` : '';
+  return `<div class="dcard ${danClass(d.rank, d.version)}" data-dcard="${esc(d.id)}"><div class="dtop${g ? ' gtop' : ''}" data-dtoggle="${esc(d.id)}">${danPlate(d.rank, false, d.version)}
+    ${g ? `<span class="gdhead">${tag}<span class="gdsub">${gsub}${danPeriodText(d) ? `<span class="muted">${esc(danPeriodText(d))}</span>` : ''}</span></span>` : tag}${sub ? `<span class="vsub muted">${esc(sub)}</span>` : ''}<span class="sp"></span>
+    ${rp ? `<span class="revp" title="復活合格（外伝「${esc(rp.d.title)}」）">${danEmblem(rp.b.result, rp.b.frame)}<small>復活</small></span>` : danEmblem(b && b.result, b && b.frame)}
+    ${d.videoUrl ? `<a class="ibtn yt" href="${esc(d.videoUrl)}" target="_blank" rel="noopener" title="お手本動画" aria-label="お手本動画">▶</a>` : '<span class="ibtn yt off" aria-hidden="true">▶</span>'}
+    <button type="button" class="ibtn" aria-label="${open ? '閉じる' : '開く'}" aria-expanded="${open}">${open ? '︿' : '﹀'}</button></div>
+    ${open ? danBodyHtml(d, danCharts(d), mode, { chartLink: true, after: (g && d.qrId ? `<button class="btn sub dbtn" data-dqr="${esc(d.id)}">QRコードを表示</button>` : '')
+      + `<button class="btn dbtn" data-dpage="${esc(d.id)}">詳細（段位内ベスト・理論値チェック） ›</button>` }) : ''}</div>`;
+}
+const danPassed = d => { const b = danBestOf(d.id); return b && b.result !== 'fail' ? b : null; };
+/** 復活合格：その段位を復活させた外伝のうち、いちばん良い合格 { d:外伝, b:記録 } */
+function danRevivalPass(d) {
+  let best = null;
+  gaidenDans().forEach(g => { if (g.linkId !== d.id) return; const b = danPassed(g);
+    if (b && (!best || danPrio(b.result, b.frame) > danPrio(best.b.result, best.b.frame))) best = { d: g, b }; });
+  return best;
+}
+/** 外伝の並び：開催中（開始前を含む）→ 終了。それぞれ開始日が新しい順 */
+function gaidenSorted(list) {
+  const k = d => gaidenState(d) === 'ended' ? 1 : 0;
+  return list.slice().sort((a, b) => k(a) - k(b) || (b.start || '').localeCompare(a.start || '') || (b.end || '').localeCompare(a.end || '') || a.title.localeCompare(b.title, 'ja'));
+}
+/** そのバージョンで合格したいちばん上の段位 */
+function danTopPass(ver) {
+  const ranks = danTheme(ver).ranks;
+  for (let i = ranks.length - 1; i >= 0; i--) { const d = danOf(ver, ranks[i]); const b = d && danPassed(d); if (b) return { d, b }; }
+  return null;
+}
+/** 段位別の選択肢：カツドン以外のバージョンに登録されている段位（低い順） */
+const danRankChoices = () => [...new Set(liveDans().filter(d => danThemeKey(d.version) !== 'katsudon' && d.rank < 100).map(d => d.rank))].sort((a, b) => a - b);
 function viewDanList() {
   danPrefs();
-  const vers = danVersions();
-  if (!danSt.ver || !vers.includes(danSt.ver)) danSt.ver = vers[0] || null;
+  const vers = danVersions(), gds = gaidenDans();
+  if (!danSt.ver || !vers.includes(danSt.ver)) danSt.ver = danDefaultVersion(vers);
   const ver = danSt.ver;
-  if (!ver) {
+  if (!ver && !gds.length) {
     $('#view').innerHTML = `<div class="card"><h2>段位道場</h2><div class="muted">まだ段位のお題が登録されていません。管理者がお題を登録すると、ここに表示されます。</div></div>`;
     return;
   }
-  // 現在の段位：このバージョンで合格したいちばん上の段位
-  let cur = null;
-  const ranks = danTheme(ver).ranks;   // バージョンの段位テーマに合わせた段位の並び（低い順）
-  for (let i = ranks.length - 1; i >= 0 && !cur; i--) {
-    const d = danOf(ver, ranks[i]); if (!d) continue;
-    const b = danBestOf(d.id); if (b && b.result !== 'fail') cur = { d, b };
+  if (!ver) danSt.view = 'gaiden';     // 外伝だけが登録されているとき
+  const byRank = danSt.view === 'rank', byGaiden = danSt.view === 'gaiden';
+  const yr = v => { const m = danVerMeta(v); if (!m || !m.start) return ''; const a = m.start.slice(0, 4), b = m.end ? m.end.slice(0, 4) : ''; return m.end ? (a === b ? a : `${a}〜${b}`) : `${a}〜`; };
+  // 制覇状況：合格（赤・金どちらでも）の数と、金合格の数
+  const conquest = (ds, unit) => { const p = ds.filter(danPassed), g = p.filter(d => danPassed(d).result === 'gold');
+    return `<div class="dprow"><span class="dlab">制覇状況${unit ? `<small>${unit}</small>` : ''}</span>
+      <span class="dcq">${danEmblemSvg('red', 'silver', 30)}<b>${p.length}</b><span class="muted">／${ds.length}</span></span>
+      <span class="dcq">${danEmblemSvg('gold', 'silver', 30)}<b>${g.length}</b><span class="muted">／${ds.length}</span></span></div>`; };
+  let pick, stats, cards;
+  if (byGaiden) {
+    // 外伝：種類（すべて・復活・特別）と、開催中だけかどうかで絞り込む
+    const ds = gaidenSorted(gds.filter(d => (danSt.gType === 'all' || d.gtype === danSt.gType) && (!danSt.gLive || gaidenState(d) !== 'ended')));
+    const nLive = gds.filter(d => gaidenState(d) === 'live').length;
+    pick = `<div class="dprow"><span class="dlab">種類</span><div class="seg gfil">${[['all', 'すべて'], ['revival', '復活'], ['special', '特別']].map(([k, l]) =>
+        `<button data-gtype="${k}" class="${danSt.gType === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="dprow"><span class="dlab">期間</span><div class="seg gfil"><button data-glive="1" class="${danSt.gLive ? 'on' : ''}">開催中</button><button data-glive="0" class="${danSt.gLive ? '' : 'on'}">すべて</button></div></div>`;
+    stats = `<div class="dprow"><span class="dlab">開催中の外伝</span><b>${nLive}</b><span class="muted">件</span></div>${conquest(ds)}`;
+    cards = ds.length ? ds.map(d => danCardHtml(d)).join('')
+      : `<div class="card muted">${gds.length ? '条件に合う外伝はありません。' : 'まだ外伝のお題が登録されていません。'}${danSt.gLive && gds.length ? '「すべて」にすると終了した外伝も表示します。' : ''}</div>`;
+  } else if (!byRank) {
+    const ended = danVerEnded(ver), top = danTopPass(ver);
+    const ds = danTheme(ver).ranks.map(r => danOf(ver, r)).filter(Boolean);
+    pick = `<div class="dsel"><span class="vdot" style="${danVerStyle(ver)}"></span>
+      <select id="danVer" aria-label="バージョン">${vers.map(v => `<option value="${esc(v)}"${v === ver ? ' selected' : ''}>${esc(v)}${yr(v) ? `（${yr(v)}）` : ''}</option>`).join('')}</select></div>
+      ${danPeriodText(danVerMeta(ver)) ? `<div class="muted dper">開催期間 ${danPeriodText(danVerMeta(ver))}${ended ? '（終了）' : '（開催中）'}</div>` : ''}`;
+    // 開催中は「現在の段位」、終了したバージョンは「到達した段位」
+    stats = `<div class="dprow"><span class="dlab">${ended ? '到達した段位' : '現在の段位'}</span>${top ? danPlate(top.d.rank, false, ver) + danEmblem(top.b.result, top.b.frame) : '<span class="muted">まだありません</span>'}</div>${conquest(ds)}`;
+    cards = ds.map(d => danCardHtml(d)).join('');
+  } else {
+    // 段位別：同じ名前の段位をバージョンを跨いで並べる（カツドンは除く）
+    const choices = danRankChoices();
+    if (danSt.rk == null || !choices.includes(danSt.rk)) { const t = danTopPass(danDefaultVersion(vers)); danSt.rk = t && choices.includes(t.d.rank) ? t.d.rank : choices[0]; }
+    const rk = danSt.rk;
+    const grp = (nm, f) => { const rs = choices.filter(f); return rs.length ? `<optgroup label="${nm}">${rs.map(r => `<option value="${r}"${r === rk ? ' selected' : ''}>${danName(r)}</option>`).join('')}</optgroup>` : ''; };
+    const ds = vers.filter(v => danThemeKey(v) !== 'katsudon').map(v => danOf(v, rk)).filter(Boolean);
+    pick = `<div class="dsel"><select id="danRk" aria-label="段位">${grp('級', r => r < 5)}${grp('段', r => r >= 5 && r < 15)}${grp('玄人〜達人', r => r >= 15)}</select></div>`;
+    stats = conquest(ds, 'バージョン数');
+    cards = ds.map(d => danCardHtml(d, danPeriodText(danVerMeta(d.version)))).join('');
   }
-  const card = rank => {
-    const d = danOf(ver, rank), cls = danClass(rank, ver);
-    if (!d) return ''; // 本家と同じく、そのバージョンに登録されている段位だけを表示
-    const b = danBestOf(d.id), open = danSt.open.has(d.id), mode = danSt.mode[d.id] || 'red';
-    return `<div class="dcard ${cls}" data-dcard="${esc(d.id)}"><div class="dtop" data-dtoggle="${esc(d.id)}">${danPlate(rank, false, ver)}<span class="ver">${esc(ver)}</span><span class="sp"></span>
-      ${danEmblem(b && b.result, b && b.frame)}
-      ${d.videoUrl ? `<a class="ibtn yt" href="${esc(d.videoUrl)}" target="_blank" rel="noopener" title="お手本動画" aria-label="お手本動画">▶</a>` : '<span class="ibtn yt off" aria-hidden="true">▶</span>'}
-      <button type="button" class="ibtn" aria-label="${open ? '閉じる' : '開く'}" aria-expanded="${open}">${open ? '︿' : '﹀'}</button></div>
-      ${open ? danBodyHtml(d, danCharts(d), mode, { chartLink: true, after: `<button class="btn dbtn" data-dpage="${esc(d.id)}">詳細（段位内ベスト・理論値チェック） ›</button>` }) : ''}</div>`;
-  };
-  $('#view').innerHTML = `
-  <div class="card" style="padding:10px 14px">
-    <div class="row between"><h2 style="margin:0">段位道場</h2>
-      ${vers.length > 1 ? `<select id="danVer" style="width:auto;padding:6px 8px;font-size:13px">${vers.map(v => `<option${v === ver ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : `<span class="muted">${esc(ver)}</span>`}</div>
-    ${danPeriodText(danVerMeta(ver)) ? `<div class="muted" style="font-size:12px;margin-top:4px">開催期間 ${danPeriodText(danVerMeta(ver))}</div>` : ''}
-    <div class="row" style="margin-top:8px;gap:10px"><span class="muted">現在の段位</span>${cur ? danPlate(cur.d.rank, false, ver) + danEmblem(cur.b.result, cur.b.frame) : '<span class="muted">まだありません</span>'}</div>
-  </div>
-  ${ranks.map(rank => card(rank)).join('')}`;
+  $('#view').innerHTML = `<h2 class="dtitle">段位道場</h2>
+  <div class="card dpanel"><div class="dprow"><span class="dlab">表示形式</span>
+    <div class="seg danview">${ver ? `<button data-dview="ver" class="${byRank || byGaiden ? '' : 'on'}">バージョン別</button><button data-dview="rank" class="${byRank ? 'on' : ''}">段位別</button>` : ''}<button data-dview="gaiden" class="${byGaiden ? 'on' : ''}">外伝</button></div></div>${pick}</div>
+  <div class="card dpanel">${stats}</div>${cards}`;
   if ($('#danVer')) $('#danVer').onchange = e => { danSt.ver = e.target.value; render(); };
+  if ($('#danRk')) $('#danRk').onchange = e => { danSt.rk = Number(e.target.value); render(); };
+  const gSave = () => { try { localStorage.setItem('taikoScore.gaidenFilter', JSON.stringify({ type: danSt.gType, live: danSt.gLive })); } catch (e) {} render(); };
+  document.querySelectorAll('[data-gtype]').forEach(b => b.onclick = () => { danSt.gType = b.dataset.gtype; gSave(); });
+  document.querySelectorAll('[data-glive]').forEach(b => b.onclick = () => { danSt.gLive = b.dataset.glive === '1'; gSave(); });
+  if (byGaiden) gaidenPrefetchQr(gds.filter(d => gaidenState(d) !== 'ended'));
+  document.querySelectorAll('[data-dview]').forEach(b => b.onclick = () => { danSt.view = b.dataset.dview; try { localStorage.setItem('taikoScore.danView', danSt.view); } catch (e) {} render(); });
   document.querySelectorAll('[data-dtoggle]').forEach(el => el.onclick = e => {
     if (e.target.closest('a')) return; // 動画リンクはそのまま開く
     const id = el.dataset.dtoggle;
@@ -291,6 +379,43 @@ function bindDanBody() {
   });
   document.querySelectorAll('[data-chart]').forEach(el => el.onclick = () => openChartStats(el.dataset.chart));
   document.querySelectorAll('[data-dpage]').forEach(b => b.onclick = () => danGo({ t: 'page', id: b.dataset.dpage }));
+  document.querySelectorAll('[data-dqr]').forEach(b => b.onclick = () => showGaidenQr(danById(b.dataset.dqr)));
+}
+
+/* ----- 外伝のQRコード（筐体に読み込ませる。電波が弱い場所でも出せるよう、端末に保存しておく） ----- */
+const QR_KEY = id => 'taikoScore.qr.' + id;
+function qrCached(d) { try { return d && d.qrId ? localStorage.getItem(QR_KEY(d.qrId)) : null; } catch (e) { return null; } }
+async function qrFetch(d) {
+  const c = qrCached(d); if (c) return c;
+  const res = await api('getGaidenQr', { danId: d.id }, 30000);
+  const src = `data:${res.mime};base64,${res.data}`;
+  try {   // 古いQRコードは消してから保存する
+    Object.keys(localStorage).filter(k => k.startsWith('taikoScore.qr.') && !(db.dans || []).some(x => x.qrId && QR_KEY(x.qrId) === k)).forEach(k => localStorage.removeItem(k));
+    localStorage.setItem(QR_KEY(res.qrId || d.qrId), src);
+  } catch (e) { /* 保存できなくても表示はする */ }
+  return src;
+}
+let qrPrefetched = false;
+function gaidenPrefetchQr(list) {
+  if (qrPrefetched || !navigator.onLine) return; qrPrefetched = true;
+  (async () => { for (const d of list) if (d.qrId && !qrCached(d)) { try { await qrFetch(d); } catch (e) { /* 表示するときにもう一度試す */ } } })();
+}
+async function showGaidenQr(d) {
+  if (!d) return;
+  const ov = document.createElement('div');
+  ov.className = 'qr-ov';
+  const st = gaidenState(d);
+  ov.innerHTML = `<div class="qr-box"><div class="qr-t">${danPlate(d.rank, false)}<span>${esc(d.title)}</span></div>
+    <div class="qr-img" id="qrImg">読み込んでいます…</div>
+    <div class="qr-n">${st === 'ended' ? '<b class="ng-t">開催期間が終了しています</b><br>' : st === 'soon' ? '<b>まだ開催前です</b><br>' : ''}${danPeriodText(d) ? '開催期間 ' + esc(danPeriodText(d)) + '<br>' : ''}
+      筐体のモード選択画面か段位選択画面で読み取ってください（1プレイごとに必要です）。画面の明るさを上げると読み取りやすくなります。</div>
+    <button class="btn" id="qrX">閉じる</button></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('#qrX').onclick = close;
+  ov.onclick = e => { if (e.target === ov) close(); };
+  try { const src = await qrFetch(d); ov.querySelector('#qrImg').innerHTML = `<img src="${src}" alt="QRコード">`; }
+  catch (e) { ov.querySelector('#qrImg').textContent = 'QRコードを読み込めませんでした（通信できる場所でもう一度開いてください）：' + e.message; }
 }
 
 /* ----- 段位ページ（段位内ベスト・理論値チェック・挑戦履歴） ----- */
@@ -429,11 +554,21 @@ function viewDanPage(id) {
   </div>`;
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ 段位一覧</button>
   <div class="card" style="margin-top:10px">
-    <div class="danhead">${danPlate(d.rank, true, d.version)}<div style="min-width:0"><div class="ver">${esc(d.version)}</div>
+    <div class="danhead">${danPlate(d.rank, true, d.version)}<div style="min-width:0"><div class="ver">${esc(danVerLabel(d))}</div>
+      ${isGaiden(d) ? `<div class="gdsub" style="margin-top:2px"><span class="vtag gtype" style="${danTypeStyle(d.gtype)}">${GAIDEN_TYPES[d.gtype]}</span>
+        ${danPeriodText(d) ? `<span class="muted">${esc(danPeriodText(d))}${{ ended: '（終了）', soon: '（開始前）', live: '（開催中）' }[gaidenState(d)]}</span>` : ''}</div>` : ''}
       <div style="margin-top:4px">${danEmblem(best && best.result, best && best.frame, true)}</div>
       <div class="meta" style="margin-top:4px">挑戦 ${recs.length}回${recs.length ? `・最高 ${maxPlayed}曲目まで` : ''}</div></div>
       ${d.videoUrl ? `<a class="ibtn yt" style="margin-left:auto;background:var(--soft)" href="${esc(d.videoUrl)}" target="_blank" rel="noopener" aria-label="お手本動画">▶</a>` : ''}</div>
+    ${(() => {   // 復活：復活元の段位／本編：この段位を復活させた外伝での合格
+      if (isGaiden(d)) { const l = d.linkId && danById(d.linkId);
+        return l && !l.deleted ? `<div class="grev">復活元 ${danPlate(l.rank, false, l.version)}<span class="vtag" style="${danVerStyle(l.version)}">${esc(l.version)}</span>
+          <span class="muted">合格すると、復活元の段位に「復活合格」の印が付きます</span></div>` : ''; }
+      const rp = danRevivalPass(d);
+      return rp ? `<div class="grev"><span class="revp">${danEmblem(rp.b.result, rp.b.frame)}<small>復活</small></span><span>復活合格：外伝「${esc(rp.d.title)}」で${esc(danLabel(rp.b.result, rp.b.frame))}（${fmtDay(rp.b.playedAt)}）</span></div>` : '';
+    })()}
     ${d.note ? `<div class="muted" style="margin-top:8px">${esc(d.note)}</div>` : ''}
+    ${isGaiden(d) && d.qrId ? '<button class="btn sub" id="danQr">QRコードを表示</button>' : ''}
     <button class="btn" id="danRecord">この段位の挑戦を記録する</button>
     <div class="btnrow" style="margin-top:8px"><button class="btn sub" id="danImg">進捗画像を作る</button><button class="btn sub" id="danCal">📅 カレンダー・グラフ</button></div>
   </div>
@@ -514,6 +649,7 @@ function viewDanPage(id) {
   }
   $('#danImg').onclick = () => openDanImg(IMG);
   $('#danCal').onclick = () => danGo({ t: 'cal', id: d.id });
+  if ($('#danQr')) $('#danQr').onclick = () => showGaidenQr(d);
   $('#back').onclick = danBack;
   $('#danRecord').onclick = () => { danSt.form = null; danGo({ t: 'form', danId: id, id: null }); };
   bindDanBody();
@@ -549,20 +685,26 @@ function viewDanForm(danId, editId) {
   const d = danById(danId);
   const rec = editId ? (db.danRecords || []).find(r => r.id === editId) : null;
   if (!d || (editId && !rec)) { danBack(); return; }
-  const charts = danCharts(d);
+  // 外伝で「？？？」の曲：その曲に到達した人が、ここで曲を選ぶ（保存すると課題曲として仮登録）
+  const unk = isGaiden(d) ? [0, 1, 2].filter(i => !d.chartIds[i]) : [];
+  if (danSt.form && (danSt.form.recId !== (rec && rec.id) || danSt.form.danId !== danId)) danSt.form = null;
+  const picks = (danSt.form && danSt.form.pick) || [null, null, null];
+  const charts = danCharts(d).map((s, i) => s || getSong(picks[i]));
   const perCombo = (d.conds || []).some(c => c.type === 'combo' && c.scope === 'per');
   const totCombo = (d.conds || []).some(c => c.type === 'combo' && c.scope !== 'per');
   if (!danSt.form || danSt.form.recId !== (rec && rec.id) || danSt.form.danId !== danId) {
     // 写真の欄：[{ kind:'server', id } | { kind:'local', b64 } | null] × 4
     const ph = [0, 1, 2, 3].map(i => rec && rec.localPhotos.includes(i) ? { kind: 'pending' } : rec && rec.photoIds[i] ? { kind: 'server', id: rec.photoIds[i] } : null);
-    danSt.form = { recId: rec && rec.id, danId, photos: ph, changed: new Set(), vals: {} };
+    danSt.form = { recId: rec && rec.id, danId, photos: ph, changed: new Set(), vals: {}, pick: picks };
   }
   const v = (i, k) => rec && rec.tracks[i] ? (rec.tracks[i][k] ?? '') : '';
   const pa = toLocalInput(rec ? new Date(rec.playedAt) : new Date());
   const tin = i => {
     const s = charts[i], manual = !(s && s.shoko) || (rec && rec.tracks[i] && rec.tracks[i].scoreSource === 'manual');
     return `<div class="trackin t${i + 1}" id="tin${i}">
-    <div class="th"><span class="no">${i + 1}曲目</span>${s ? cicon(s.course) : ''}<span class="nm">${esc(s ? s.title : '（楽曲が見つかりません）')}</span></div>
+    <div class="th"><span class="no">${i + 1}曲目</span>${unk.includes(i)
+      ? `<button type="button" class="pickbtn gpick" data-gpick="${i}">${s ? `${cicon(s.course)}<span class="nm">${esc(s.title)}</span><span class="muted">変更</span>` : '<span class="unk">？？？</span><span class="muted">到達したら曲を選ぶ</span>'}</button>`
+      : `${s ? cicon(s.course) : ''}<span class="nm">${esc(s ? s.title : '（楽曲が見つかりません）')}</span>`}</div>
     <div class="judge4">
       <div><label class="j-good">良</label><input id="t${i}g" type="number" inputmode="numeric" min="0" value="${v(i, 'good')}"></div>
       <div><label class="j-ok">可</label><input id="t${i}o" type="number" inputmode="numeric" min="0" value="${v(i, 'ok')}"></div>
@@ -575,8 +717,9 @@ function viewDanForm(danId, editId) {
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ ${rec ? '戻る' : '段位ページ'}</button>
   <div class="card" style="margin-top:10px">
     <h2>${rec ? '挑戦の記録を編集' : '段位道場の挑戦を記録'}</h2>
-    <div class="row" style="gap:8px">${danPlate(d.rank, false, d.version)}<span class="ver">${esc(d.version)}</span></div>
+    <div class="row" style="gap:8px">${danPlate(d.rank, false, d.version)}<span class="ver">${esc(danVerLabel(d))}</span></div>
     <div class="muted" style="margin-top:6px">途中で終わった（打ち切りになった）曲は空欄のままにしてください。</div>
+    ${unk.length ? `<div class="hint" style="margin-top:6px">${unk.map(i => i + 1 + '曲目').join('・')}の課題曲はまだ「？？？」です。その曲まで到達したら、曲を選んでから判定数を入力してください（選んだ曲はこの外伝の課題曲として仮登録され、管理者が確認します）。</div>` : ''}
     ${[0, 1, 2].map(tin).join('')}
     ${totCombo ? `<label>最大コンボ数（3曲通し）</label><input id="dcombo" type="number" inputmode="numeric" min="0" value="${rec && rec.combo != null ? rec.combo : ''}" placeholder="全曲不可0なら空欄で自動">` : ''}
     ${d.soulRed != null ? `<label>魂ゲージ（3曲終了時・％）</label>
@@ -597,7 +740,12 @@ function viewDanForm(danId, editId) {
   if ($('#soulMax')) $('#soulMax').onclick = () => { $('#dsoul').value = 100; keep($('#dsoul')); danFormUpdate(d, charts); };
   document.querySelectorAll('#view input[type=number]').forEach(el => { el.oninput = () => { keep(el); danFormUpdate(d, charts); }; el.onfocus = () => el.select(); });
   $('#dplayed').onchange = e => keep(e.target);
-  $('#dsave').onclick = () => saveDanRec(d, charts, rec);
+  $('#dsave').onclick = () => saveDanRec(d, charts, rec, unk);
+  document.querySelectorAll('[data-gpick]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.gpick;
+    pickChart(danSt.form.pick[i], id => { danSt.form.pick[i] = id; render(); }, db.songs,
+      { title: `${i + 1}曲目の課題曲を選ぶ`, empty: '「楽曲」タブで譜面を登録してから選んでください。' });
+  });
   renderDanPhotos();
   danFormUpdate(d, charts);
 }
@@ -608,6 +756,7 @@ function danFormRec(d, charts) {
     const g = num(`t${i}g`), o = num(`t${i}o`), b = num(`t${i}b`), r = num(`t${i}r`);
     if (g == null && o == null && b == null && r == null) return null;
     const s = charts[i], manualEl = $(`#t${i}s`);
+    if (!s && !manualEl) return { good: g || 0, ok: o || 0, bad: b || 0, roll: r || 0, combo: num(`t${i}c`), score: null, scoreSource: 'none' };
     const t = { good: g || 0, ok: o || 0, bad: b || 0, roll: r || 0, combo: num(`t${i}c`) };
     if (manualEl) { t.score = nn(manualEl.value); t.scoreSource = t.score == null ? 'none' : 'manual'; }
     else { t.score = calcScore(s.shoko, t.good, t.ok, t.roll); t.scoreSource = 'auto'; }
@@ -654,10 +803,16 @@ function renderDanPhotos() {
     catch (err) { toast(err.message); }
   });
 }
-async function saveDanRec(d, charts, rec) {
+async function saveDanRec(d, charts, rec, unk) {
   const fr = danFormRec(d, charts);
   if (Number.isNaN(fr.soul)) fr.soul = null;
   if (!fr.tracks[0]) { alert('1曲目の判定数を入力してください。'); return; }
+  const noChart = fr.tracks.findIndex((t, i) => t && !charts[i]);
+  if (noChart >= 0) { alert(`${noChart + 1}曲目の課題曲（？？？）を選んでください。`); return; }
+  // 到達した「？？？」の曲は、選んだ曲を課題曲として仮登録する
+  const props = (unk || []).filter(i => fr.tracks[i] && !d.chartIds[i] && charts[i]);
+  if (props.length && !confirm(`${props.map(i => `${i + 1}曲目「${charts[i].title}」`).join('、')}を、この外伝の課題曲として登録します。\nほかのプレイヤーにも表示されます（管理者があとで確認します）。よろしいですか？`)) return;
+  props.forEach(i => addGaidenProp(d, i, charts[i].id));
   const missScore = fr.tracks.findIndex(t => t && t.score == null);
   if (missScore >= 0 && !confirm(`${missScore + 1}曲目のスコアが空欄です。このまま保存しますか？（スコアの条件は判定できません）`)) return;
   if (d.soulRed != null && danPlayed(fr) === 3 && fr.soul == null && !confirm('魂ゲージが空欄です。このまま保存しますか？（合格の判定ができません）')) return;
@@ -696,12 +851,13 @@ function viewDanRec(id) {
   const goldGap = e.result === 'red' ? e.conds.filter(x => !x.pass.gold).map(x => DAN_COND[x.c.type]).concat(e.soul && !e.soul.pass.gold ? ['魂ゲージ'] : []) : [];
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ 戻る</button>
   <div class="card" style="margin-top:10px;text-align:center">
-    <div>${danPlate(d.rank, true, d.version)}</div><div class="ver" style="margin-top:4px">${esc(d.version)}</div>
+    <div>${danPlate(d.rank, true, d.version)}</div><div class="ver" style="margin-top:4px">${esc(danVerLabel(d))}</div>
     <div style="margin-top:10px">${danEmblem(e.played ? e.result : 'fail', e.frame, true)}</div>
     <div class="muted num" style="margin-top:8px">${fmtDate(r.playedAt)}${r.soul != null ? `・魂ゲージ ${r.soul}%` : ''}</div>
     <div style="margin-top:6px">${badges}${goldGap.length ? `<span class="badge b-mute">金合格まで：${esc(goldGap.join('・'))}</span>` : ''}</div>
     ${r.status === 'rejected' ? `<div class="muted" style="color:var(--danger);margin-top:6px">却下理由：${esc(r.rejectReason || '（未記入）')}</div>` : ''}
-    ${r.result !== e.result || r.frame !== e.frame ? '<div class="muted" style="margin-top:6px">※ お題が変更されたため、記録時とは判定が変わっています</div>' : ''}
+    ${e.unknown ? '<div class="muted" style="margin-top:6px">※ 課題曲が「？？？」の曲があるため、曲が判明するまで合否は決まりません</div>'
+      : r.result !== e.result || r.frame !== e.frame ? '<div class="muted" style="margin-top:6px">※ お題が変更されたため、記録時とは判定が変わっています</div>' : ''}
   </div>
   ${nPhoto ? `<div class="card"><h2>リザルト写真</h2><div class="row">${[0, 1, 2, 3].filter(i => r.photoIds[i] || r.localPhotos.includes(i)).map(i =>
     `<button class="btn sub small" data-dphoto="${i}">📷 写真${i + 1}${r.localPhotos.includes(i) ? '（送信待ち）' : ''}</button>`).join('')}</div></div>` : ''}
@@ -712,7 +868,7 @@ function viewDanRec(id) {
   </div>
   <div class="card"><h2>曲ごとの結果</h2>
     ${charts.map((s, i) => { const t = r.tracks[i]; return `<div class="tpan t${i + 1}"><div class="tno">${i + 1}曲目</div>
-      <div class="tl">${s ? cicon(s.course) : ''}<span class="nm">${esc(s ? s.title : '—')}</span><b class="num">${t ? crownHtml(crownOf(t, s)) + ' ' + dn(t.score) : '—'}</b></div>
+      <div class="tl">${s ? cicon(s.course) : ''}<span class="nm">${esc(s ? s.title : isGaiden(d) ? '？？？' : '—')}</span><b class="num">${t ? (s ? crownHtml(crownOf(t, s)) + ' ' : '') + dn(t.score) : '—'}</b></div>
       ${t ? `<div class="muted num" style="margin-top:2px"><span class="j-good">良${t.good}</span> <span class="j-ok">可${t.ok}</span> <span class="j-bad">不可${t.bad}</span> <span class="j-roll">連打${t.roll}</span>${t.scoreSource === 'manual' ? ' <span class="badge b-ka">手入力</span>' : ''}</div>` : '<div class="muted">演奏していません（打ち切り）</div>'}
       ${s ? `<button class="btn sub small" style="margin-top:6px" data-chart="${esc(s.id)}">譜面別統計 ›</button>` : ''}</div>`; }).join('')}
   </div>

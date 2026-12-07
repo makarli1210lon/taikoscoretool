@@ -37,7 +37,7 @@
 const LS_KEY = 'taikoScore.v2';            // v2.3まで使っていた保存場所（localStorage）。起動時にIndexedDBへ移す
 const IDB_NAME = 'taikoScore', OLD_PHOTO_DB = 'taikoScorePhotos';
 let db = { player: { id: '', name: '', deviceId: '', token: '' }, songs: [], records: [], events: [], lastExportAt: null, lastSyncAt: null,
-  cursor: null, fullAt: null, persistAsked: false, dans: [], danRecords: [] };
+  cursor: null, fullAt: null, persistAsked: false, dans: [], danRecords: [], gaidenProps: [] };
 let storageOK = true, ready = false;
 /** データが変わるたびに増える番号。集計結果の使い回し（memo）の目印 */
 let dataVer = 0;
@@ -82,7 +82,7 @@ function normRec(r) {
 /* ----- 保存（IndexedDB：記録1件ごとに保存。変わった記録だけ書き込む） -----
    ・使えない環境（一部のプライベートブラウズ等）では従来どおり localStorage に保存する
    ・v2.3までのデータ（localStorage・写真用DB）は初回起動時に自動で移し、件数を確かめてから古い方を消す */
-const META_KEYS = ['player', 'events', 'lastExportAt', 'lastSyncAt', 'cursor', 'fullAt', 'persistAsked', 'dans', 'danVersions'];
+const META_KEYS = ['player', 'events', 'lastExportAt', 'lastSyncAt', 'cursor', 'fullAt', 'persistAsked', 'dans', 'danVersions', 'gaidenProps'];
 const recSig = r => [r.updatedAt, r._sv, r._seen, r.localPhoto ? 1 : 0, r.photoId, r.status, r.rejectReason, r.songId, r.deleted ? 1 : 0, r.deletedAt].join('|');
 const songSig = s => JSON.stringify(s);
 const danRecSig = r => JSON.stringify(r);
@@ -119,6 +119,8 @@ function applyMeta(o) {
   db.dans = (Array.isArray(o.dans) ? o.dans : []).map(normDan).filter(Boolean);
   db.danVersions = Array.isArray(o.danVersions) ? o.danVersions : [];
   danSetVersionMeta(db.danVersions);
+  db.gaidenProps = (Array.isArray(o.gaidenProps) ? o.gaidenProps : []).filter(p => p && p.danId && p.chartId && p.slot >= 0 && p.slot <= 2);
+  applyGaidenProps();
 }
 /** 段位のバージョン設定（テーマ・開催期間。v2.9以降のサーバーが返す） */
 function applyDanVersions(list) { if (!Array.isArray(list)) return; db.danVersions = list; danSetVersionMeta(list); touch(); }
@@ -365,7 +367,7 @@ function noticeStatusChanges() {
   const changed = db.records.filter(r => !r.deleted && (r._seen || 'ok') !== r.status), dch = danStatusChanges();
   if ((!changed.length && !dch.length) || document.querySelector('.modal')) return;
   showModal(`<h2>🔔 記録の判定が変わりました</h2><div class="list">${dch.map(r => { const d = danById(r.danId); return `<div class="item">
-    <div class="row between"><strong>🏯 段位道場 ${d ? esc(d.version + ' ' + d.name) : ''}</strong>${danEmblem(r.result, r.frame)}</div>
+    <div class="row between"><strong>🏯 段位道場 ${d ? esc(danFullName(d)) : ''}</strong>${danEmblem(r.result, r.frame)}</div>
     <div class="muted">${fmtDate(r.playedAt)}</div>
     ${r.status === 'rejected' ? `<div><span class="badge b-ng">却下</span> 理由：${esc(r.rejectReason || '（未記入）')}</div>
       <div class="muted">この挑戦は<b>あなたの記録としては残ります</b>。心当たりがない場合は管理者に連絡してください。</div>` : '<div><span class="badge b-ok">却下取消</span></div>'}</div>`; }).join('')}${changed.map(r => `<div class="item">
@@ -411,8 +413,11 @@ async function uploadPhotos(auth) {
 async function syncAllOnce(auth) {
   const full = !db.cursor || !db.fullAt || Date.now() - ts(db.fullAt) > FULL_SYNC_DAYS * DAY_MS;
   const b = pendingBatch();
+  const gp = (db.gaidenProps || []).slice(0, 20);   // 外伝の課題曲の仮登録（v2.10）
   const res = await api('syncAll', Object.assign({ songs: b.ps.map(songPayload), records: b.recs.map(recPayload),
-    danRecords: b.drecs.map(danRecPayload), since: full ? null : db.cursor }, auth), b.recs.length > 100 ? 90000 : 30000);
+    danRecords: b.drecs.map(danRecPayload), gaidenProps: gp.map(p => ({ danId: p.danId, slot: p.slot, chartId: p.chartId })),
+    since: full ? null : db.cursor }, auth), b.recs.length > 100 ? 90000 : 30000);
+  doneGaidenProps(gp);
   applyRemap(res.remap);
   markSent(b, res);
   mergeServerSongs(res.songs, !!res.full);

@@ -325,7 +325,7 @@ function grBind(scope) {
 /* ---------- グラフの画像（保存・共有） ---------- */
 function grScopeName(scope) {
   if (scope.kind === 'chart') { const s = getSong(scope.id); return s ? songName(s) : ''; }
-  if (scope.kind === 'dan') { const d = danById(scope.id); return d ? `${d.version || ''}${d.name}` : ''; }
+  if (scope.kind === 'dan') { const d = danById(scope.id); return d ? danFullName(d) : ''; }
   return 'すべての記録';
 }
 function grTitle(scope, which) {

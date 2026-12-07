@@ -24,7 +24,7 @@ const DIMG_TYPES = [['red', 'silver'], ['red', 'gold'], ['red', 'rainbow'], ['go
 /** 背景：達人＝金、玄人〜超人＝銀、十段以下＝青（外伝＝翠は段位の種類が増えたら使う） */
 /** 目標の表記：赤合格／金合格 ＋ 枠（銀＝合格、金＝フルコンボ、虹＝全良） */
 const dimgLabel = t => (t.res === 'gold' ? '金合格' : '赤合格') + ({ gold: '・フルコンボ', rainbow: '・全良' }[t.frame] || '');
-const dimgBg = d => { const c = danClass(d.rank, d.version); return d.gaiden ? 'gaiden' : c === 'gold' ? 'gold' : c === 'silver' ? 'silver' : 'normal'; };
+const dimgBg = d => { const c = danClass(d.rank, d.version); return isGaiden(d) ? 'gaiden' : c === 'gold' || c === 'c-gd' ? 'gold' : c === 'silver' || c === 'c-sv' ? 'silver' : 'normal'; };
 
 /** 目標の合格の種類：赤／金は選択中のもの。目標の不可がすべて0ならフルコンボ、可・不可がすべて0なら全良 */
 function dimgAutoType(I) {
@@ -49,7 +49,7 @@ function dimgStageHtml(I, type) {
         ${tg == null ? '<i></i>' : `<i>目標 ${tg}${m == null ? '' : m >= 0 ? ` <em class="ok">＋${m}</em>` : ` <em class="ng">あと${-m}</em>`}</i>`}</div>`;
     };
     return `<div class="dis t${i + 1}"><span class="disb"></span>
-      <div class="dih"><span class="dino">${i + 1}曲目</span>${s ? cicon(s.course) : ''}<span class="dint">${esc(s ? s.title : '—')}</span>
+      <div class="dih"><span class="dino">${i + 1}曲目</span>${s ? cicon(s.course) : ''}<span class="dint">${esc(s ? s.title : isGaiden(d) ? '？？？' : '—')}</span>
         <span class="dime"><span class="dist">★${s && s.level != null ? s.level : '—'}</span><span class="dinn">${s && s.maxCombo ? s.maxCombo + 'ノーツ' : ''}</span></span></div>
       <div class="dir">${box('good', '良')}${box('ok', '可')}${box('bad', '不可')}
         <div class="dib dibest"><span class="dil">ベスト<small>（プレイ ${plays.length.toLocaleString()}回）</small></span><b>${bs ? crownHtml(crownOf(bs, s)) + bs.score : '—'}</b><i></i></div></div>
@@ -74,7 +74,7 @@ function dimgStageHtml(I, type) {
     + fr.map(([nm, n], k) => `${k ? '<span class="difa">›</span>' : ''}<span class="dif"><small>${nm}</small><b>${n.toLocaleString()}</b>回</span>`).join('');
   const who = db.player.id ? `<div class="dipn">${esc(db.player.name || db.player.id)}</div><div class="dipi">@${esc(db.player.id)}</div>` : '';
   return `<img class="dibg" src="img/bg/dan_${dimgBg(d)}.webp" alt="">
-    <div class="diplate wood ${danClass(d.rank, d.version)}"><span class="wt">${esc(d.name)}</span><span class="dipv">${esc(d.version)}</span>
+    <div class="diplate wood ${danClass(d.rank, d.version)}"><span class="wt">${esc(d.name)}</span><span class="dipv">${esc(danVerLabel(d))}</span>
       <div class="dipm">${who}</div>
       <div class="dipt">目標：</div>
       <div class="dipe">${danEmblemSvg(type.res, type.frame, 190)}</div></div>
@@ -173,9 +173,9 @@ const dimgMobile = dimgIOS || /Android|Mobile/.test(dimgUA);
 /** ファイル名：taiko_<バージョン名><段位>_日付（別バージョンの同じ段位と区別できるように） */
 function dimgFileName(d) {
   const n = new Date(), p = v => String(v).padStart(2, '0');
-  return `taiko_${d.version || ''}${d.name}_${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`.replace(/[\\/:*?"<>|\s]+/g, '');
+  return `taiko_${isGaiden(d) ? '外伝' + d.title : (d.version || '') + d.name}_${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`.replace(/[\\/:*?"<>|\s]+/g, '');
 }
-const dimgShareText = d => `${db.player.name || db.player.id || ''}さんの${d.version || ''}${d.name}　進捗`;
+const dimgShareText = d => `${db.player.name || db.player.id || ''}さんの${danFullName(d)}　進捗`;
 const dimgCanShare = data => { try { return !!(navigator.canShare && navigator.canShare(data)); } catch (e) { return false; } };
 function dimgDownload(file) {
   const a = document.createElement('a');
