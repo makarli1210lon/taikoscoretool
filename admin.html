@@ -64,6 +64,7 @@ async function loadAll() {
   $('#who').textContent = '読み込み中…';
   try {
     D = await api('adminGetAll', { adminKey }, 60000);
+    danSetVersionMeta(D.danVersions || []);   // 段位のバージョン設定（テーマ・開催期間）
     try { localStorage.setItem(KEY_LS, adminKey); } catch (e) {}
     if (!st.rankEvent) { const act = liveEvents().find(eventOpen) || liveEvents()[0]; st.rankEvent = act ? act.id : ''; }
     render();

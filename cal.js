@@ -76,7 +76,7 @@ function viewCal(scope, back) {
   // 見出し：何のカレンダーか
   let head = '';
   if (scope.kind === 'chart') { const s = getSong(scope.id); head = s ? chartHead(s) : ''; }
-  else if (scope.kind === 'dan') { const d = danById(scope.id); head = d ? `<div class="card calhd"><span class="wood ${danClass(d.rank)} sm"><span class="wt">${esc(d.name)}</span></span><span class="muted">${esc(d.version)}</span></div>` : ''; }
+  else if (scope.kind === 'dan') { const d = danById(scope.id); head = d ? `<div class="card calhd"><span class="wood ${danClass(d.rank, d.version)} sm"><span class="wt">${esc(d.name)}</span></span><span class="muted">${esc(d.version)}</span></div>` : ''; }
   else head = `<div class="card calhd"><b>すべての記録</b></div>`;
   const tabs = `<div class="tabs"><button data-ct="cal" class="${calSt.tab === 'cal' ? 'on' : ''}">📅 カレンダー</button><button data-ct="graph" class="${calSt.tab === 'graph' ? 'on' : ''}">📈 グラフ</button></div>`;
   let body;

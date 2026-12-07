@@ -281,6 +281,8 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 .wood.kyu{--wc:#FFCF75}.wood.low{--wc:#4AAABA}.wood.high{--wc:#F55336}
 .wood.silver{--wc:linear-gradient(135deg,#6f777e,#d9dee2 40%,#7d858c 58%,#c9ced2)}
 .wood.gold{--wc:linear-gradient(135deg,#b88a16,#ffe48a 42%,#d0a12a 60%,#fff1b8)}
+/* 旧作の段位カラー（ムラサキ〜グリーン・キミドリ・モモイロ・ソライロ・カツドン） */
+.wood.c-ly{--wc:#F2C89B}.wood.c-dy{--wc:#F7B15F}.wood.c-br{--wc:#D2823F}.wood.c-dg{--wc:#3F3934}.wood.c-rd{--wc:#DB2903}
 /* 合否：エンブレム（合格）・文字（不合格・未挑戦） */
 .embw{display:inline-flex;vertical-align:middle;line-height:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18));flex-shrink:0}
 .embsvg{display:block}
@@ -293,6 +295,8 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 .dcard{--tint:var(--card);--edge:var(--line);background:var(--tint);border-top:4px solid var(--edge);border-radius:12px;padding:8px 10px;margin-bottom:10px}
 .dcard.kyu{--tint:#FFF3DA;--edge:#FFCF75}.dcard.low{--tint:#DDF0F3;--edge:#4AAABA}.dcard.high{--tint:#FCE3DF;--edge:#F55336}
 .dcard.silver{--tint:#E8ECEF;--edge:#9aa1a8}.dcard.gold{--tint:#F8EDCB;--edge:#d0a12a}
+.dcard.c-ly{--tint:#FCF1E5;--edge:#F2C89B}.dcard.c-dy{--tint:#FEEDD8;--edge:#F7B15F}.dcard.c-br{--tint:#F6E6D8;--edge:#D2823F}
+.dcard.c-dg{--tint:#E7E5E3;--edge:#3F3934}.dcard.c-rd{--tint:#FBE0DA;--edge:#DB2903}
 .dtop{display:flex;align-items:center;gap:6px;min-height:42px}
 .dtop .sp{flex:1}
 .ver{font-size:10px;color:var(--muted);font-weight:700;white-space:nowrap}
@@ -390,6 +394,7 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 .b-dan{color:#7a4fc9}
 @media (prefers-color-scheme:dark){
   .dcard.kyu{--tint:#3a3020}.dcard.low{--tint:#1d3236}.dcard.high{--tint:#3b2320}.dcard.silver{--tint:#2b3033}.dcard.gold{--tint:#3a311d}
+  .dcard.c-ly{--tint:#3a3026}.dcard.c-dy{--tint:#3b2f1c}.dcard.c-br{--tint:#36281b}.dcard.c-dg{--tint:#2a2826}.dcard.c-rd{--tint:#3d1f19}
   .dbody2{--pane:#221f1c;--lab:#f0b878;--val:#ff7b6b;--cbar:#4a3d14;--g1:#1d3a24;--g1t:#7fe09a;--g2:#1b2f47;--g2t:#8ec2ff;--g3:#45201d;--g3t:#ff9a90}
   .dbody2.gmode{--val:#f2c14e}
   .ibtn{background:#2b2723}.ibtn.yt{color:#ff4a3d}

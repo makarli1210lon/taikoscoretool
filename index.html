@@ -82,7 +82,7 @@ function normRec(r) {
 /* ----- 保存（IndexedDB：記録1件ごとに保存。変わった記録だけ書き込む） -----
    ・使えない環境（一部のプライベートブラウズ等）では従来どおり localStorage に保存する
    ・v2.3までのデータ（localStorage・写真用DB）は初回起動時に自動で移し、件数を確かめてから古い方を消す */
-const META_KEYS = ['player', 'events', 'lastExportAt', 'lastSyncAt', 'cursor', 'fullAt', 'persistAsked', 'dans'];
+const META_KEYS = ['player', 'events', 'lastExportAt', 'lastSyncAt', 'cursor', 'fullAt', 'persistAsked', 'dans', 'danVersions'];
 const recSig = r => [r.updatedAt, r._sv, r._seen, r.localPhoto ? 1 : 0, r.photoId, r.status, r.rejectReason, r.songId, r.deleted ? 1 : 0, r.deletedAt].join('|');
 const songSig = s => JSON.stringify(s);
 const danRecSig = r => JSON.stringify(r);
@@ -117,7 +117,11 @@ function applyMeta(o) {
   ['lastExportAt', 'lastSyncAt', 'cursor', 'fullAt'].forEach(k => { db[k] = o[k] || null; });
   db.persistAsked = !!o.persistAsked;
   db.dans = (Array.isArray(o.dans) ? o.dans : []).map(normDan).filter(Boolean);
+  db.danVersions = Array.isArray(o.danVersions) ? o.danVersions : [];
+  danSetVersionMeta(db.danVersions);
 }
+/** 段位のバージョン設定（テーマ・開催期間。v2.9以降のサーバーが返す） */
+function applyDanVersions(list) { if (!Array.isArray(list)) return; db.danVersions = list; danSetVersionMeta(list); touch(); }
 const metaObj = () => { const o = {}; META_KEYS.forEach(k => { o[k] = db[k]; }); return o; };
 function lsRead() {
   try { const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
@@ -416,6 +420,7 @@ async function syncAllOnce(auth) {
   mergeMine(res.records);
   // 段位道場（v2.6以降のサーバーだけが返す）
   if (res.dans) mergeServerDans(res.dans, !!res.full);
+  applyDanVersions(res.danVersions);
   if (res.danRecords) { markDanSent(b.snap, res.danAccepted); mergeMyDanRecs(res.danRecords); }
   if (res.player && res.player.name) db.player.name = res.player.name;
   db.cursor = res.cursor || null;
@@ -429,6 +434,7 @@ async function syncLegacy(auth) {
   mergeServerSongs(pub.songs, true);
   db.events = pub.events || []; touch();
   if (pub.dans) mergeServerDans(pub.dans, true);
+  applyDanVersions(pub.danVersions);
   if (!auth) return false;
   const b = pendingBatch();
   if (b.ps.length || b.recs.length) {

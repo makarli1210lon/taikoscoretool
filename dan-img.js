@@ -24,7 +24,7 @@ const DIMG_TYPES = [['red', 'silver'], ['red', 'gold'], ['red', 'rainbow'], ['go
 /** 背景：達人＝金、玄人〜超人＝銀、十段以下＝青（外伝＝翠は段位の種類が増えたら使う） */
 /** 目標の表記：赤合格／金合格 ＋ 枠（銀＝合格、金＝フルコンボ、虹＝全良） */
 const dimgLabel = t => (t.res === 'gold' ? '金合格' : '赤合格') + ({ gold: '・フルコンボ', rainbow: '・全良' }[t.frame] || '');
-const dimgBg = d => d.gaiden ? 'gaiden' : d.rank >= 18 ? 'gold' : d.rank >= 15 ? 'silver' : 'normal';
+const dimgBg = d => { const c = danClass(d.rank, d.version); return d.gaiden ? 'gaiden' : c === 'gold' ? 'gold' : c === 'silver' ? 'silver' : 'normal'; };
 
 /** 目標の合格の種類：赤／金は選択中のもの。目標の不可がすべて0ならフルコンボ、可・不可がすべて0なら全良 */
 function dimgAutoType(I) {
@@ -74,7 +74,7 @@ function dimgStageHtml(I, type) {
     + fr.map(([nm, n], k) => `${k ? '<span class="difa">›</span>' : ''}<span class="dif"><small>${nm}</small><b>${n.toLocaleString()}</b>回</span>`).join('');
   const who = db.player.id ? `<div class="dipn">${esc(db.player.name || db.player.id)}</div><div class="dipi">@${esc(db.player.id)}</div>` : '';
   return `<img class="dibg" src="img/bg/dan_${dimgBg(d)}.webp" alt="">
-    <div class="diplate wood ${danClass(d.rank)}"><span class="wt">${esc(d.name)}</span><span class="dipv">${esc(d.version)}</span>
+    <div class="diplate wood ${danClass(d.rank, d.version)}"><span class="wt">${esc(d.name)}</span><span class="dipv">${esc(d.version)}</span>
       <div class="dipm">${who}</div>
       <div class="dipt">目標：</div>
       <div class="dipe">${danEmblemSvg(type.res, type.frame, 190)}</div></div>

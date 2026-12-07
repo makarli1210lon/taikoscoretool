@@ -4,7 +4,19 @@
 const dst = { sub: 'dans', ver: '', form: null, recDan: '', recPlayer: '', recFlag: 'all' };
 const adGetSong = id => id && D ? (D.songs.find(s => s.id === id) || null) : null;
 const adDans = () => (D.dans || []).filter(d => !d.deleted);
-const adVersions = () => [...new Set(adDans().map(d => d.version))].sort((a, b) => b.localeCompare(a, 'ja', { numeric: true }));
+/** バージョン：お題があるものと、設定だけ登録したもの（開催開始日の新しい順） */
+const adVersions = () => danSortVersions(new Set([...adDans().map(d => d.version), ...(D.danVersions || []).map(v => v.name)]));
+/** バージョンの段位テーマに合う段位の選択肢 */
+const rankOptions = (ver, cur) => danTheme(ver).ranks.map(r => `<option value="${r}"${cur === r ? ' selected' : ''}>${danName(r)}</option>`).join('');
+/** プリセットのセットで扱う段位：対象バージョンのテーマを合わせた段位（無ければニジイロ2020〜） */
+function presetRanks(set) {
+  const vs = (set.versions || []).filter(v => danVerMeta(v));
+  const rs = new Set(vs.length ? vs.flatMap(v => danTheme(v).ranks) : DAN_THEMES.nijiiro.ranks);
+  Object.keys(set.ranks || {}).forEach(k => { if (danValidRank(Number(k))) rs.add(Number(k)); });
+  return [...rs].sort((a, b) => a - b);
+}
+/** プリセットの段位の色：その段位がある対象バージョンの色 */
+const presetVer = (set, r) => (set.versions || []).find(v => danTheme(v).ranks.includes(r)) || '';
 const adDanById = id => (D.dans || []).find(d => d.id === id) || null;
 const adCharts = d => [0, 1, 2].map(i => adGetSong((d.chartIds || [])[i]));
 const chartLabel = s => `${s.title}［${cname(s)}］`;
@@ -65,9 +77,9 @@ function viewDanDefs() {
   const ver = dst.ver;
   const row = rank => {
     const d = adDans().find(x => x.version === ver && x.rank === rank);
-    if (!d) return `<tr><td>${danPlate(rank)}</td><td class="muted" colspan="2">未登録</td><td><button class="btn sub small" data-dnew="${rank}">登録</button></td></tr>`;
+    if (!d) return `<tr><td>${danPlate(rank, false, ver)}</td><td class="muted" colspan="2">未登録</td><td><button class="btn sub small" data-dnew="${rank}">登録</button></td></tr>`;
     const ch = adCharts(d);
-    return `<tr><td>${danPlate(rank)}</td>
+    return `<tr><td>${danPlate(rank, false, ver)}</td>
       <td>${ch.map((s, i) => `<div style="font-size:13px">${i + 1}. ${s ? cicon(s.course) + ' ' + esc(s.title) + ` <span class="muted">★${s.level}・${dn(s.maxCombo)}</span>` : '<span class="ng-t">楽曲が見つかりません</span>'}</div>`).join('')}</td>
       <td style="font-size:12px">${d.soulRed != null ? `<div>魂ゲージ ${d.soulRed}%以上${d.soulGold != null && d.soulGold !== d.soulRed ? `（金 ${d.soulGold}%）` : ''}</div>` : ''}
         ${(d.conds || []).map(c => `<div>${esc(danCondText(c, 'red'))}</div><div class="gold-t">金：${esc(danCondText(c, 'gold'))}</div>`).join('')}
@@ -78,17 +90,51 @@ function viewDanDefs() {
     <div class="row between"><h2 style="margin:0">お題</h2>
       <div class="row">${vers.length ? `<select id="dVer" style="width:auto">${vers.map(v => `<option${v === ver ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
         <button class="btn small" id="dNewVer">＋ バージョンを追加</button></div></div>
-    <div class="muted" style="margin-top:6px">バージョンごとに、19段位それぞれのお題（課題曲3曲・合格条件）を登録します。プレイヤーの「段位」タブには新しいバージョンが最初に表示されます。</div>
+    <div class="muted" style="margin-top:6px">バージョンごとに、段位それぞれのお題（課題曲3曲・合格条件）を登録します。段位の数と色はバージョンの「段位テーマ」で決まります。プレイヤーの「段位」タブには開催期間が新しいバージョンから表示されます。</div>
   </div>
-  ${ver ? `<div class="card"><h2>${esc(ver)}</h2><div class="tblwrap"><table class="rank"><tr><th>段位</th><th>課題曲</th><th>条件（上：合格／下：金合格）</th><th></th></tr>
-    ${DAN_NAMES.map((_, r) => row(r)).join('')}</table></div></div>` : '<div class="card muted">まだお題がありません。「バージョンを追加」から登録してください。</div>'}`;
+  ${ver ? (() => { const m = danVerMeta(ver), th = danTheme(ver), out = adDans().filter(d => d.version === ver && !th.ranks.includes(d.rank));
+    return `<div class="card"><div class="row between" style="gap:8px"><div><h2 style="margin:0">${esc(ver)}</h2>
+      <div class="muted" style="font-size:13px;margin-top:2px">段位テーマ：${esc(th.name)}${m ? '' : '（未設定のため、ニジイロ2020〜として表示）'}${danPeriodText(m) ? `　開催期間：${danPeriodText(m)}` : ''}</div></div>
+      <button class="btn sub small" id="dVerEdit">バージョンの設定</button></div>
+    ${out.length ? `<div class="hint" style="margin-top:8px">⚠ この段位テーマに無い段位のお題が${out.length}件あります（${out.map(d => esc(danName(d.rank))).join('、')}）。プレイヤーには表示されません。段位テーマを見直すか、お題を削除してください。</div>` : ''}
+    <div class="tblwrap" style="margin-top:8px"><table class="rank"><tr><th>段位</th><th>課題曲</th><th>条件（上：合格／下：金合格）</th><th></th></tr>
+    ${th.ranks.map(r => row(r)).join('')}</table></div></div>`; })() : '<div class="card muted">まだお題がありません。「バージョンを追加」から登録してください。</div>'}`;
   if ($('#dVer')) $('#dVer').onchange = e => { dst.ver = e.target.value; render(); };
-  $('#dNewVer').onclick = () => {
-    const v = (prompt('バージョン名（例：ニジイロ2026）') || '').trim(); if (!v) return;
-    dst.ver = v; dst.form = blankDanForm(v, 0); render();
-  };
+  $('#dNewVer').onclick = () => editDanVersion(null);
+  if ($('#dVerEdit')) $('#dVerEdit').onclick = () => editDanVersion(ver);
   document.querySelectorAll('[data-dnew]').forEach(b => b.onclick = () => { dst.form = blankDanForm(ver, +b.dataset.dnew); render(); });
   document.querySelectorAll('[data-dedit]').forEach(b => b.onclick = () => { const d = adDanById(b.dataset.dedit); dst.form = clone(d); dst.form.kind = 'dan'; dst.form.isNew = false; dst.form.condsTouched = true; render(); });
+}
+/** バージョンの設定（名前・段位テーマ・開催期間）。ver＝null なら新しく追加 */
+function editDanVersion(ver) {
+  const m0 = ver ? (danVerMeta(ver) || { name: ver, theme: 'nijiiro' }) : { name: '', theme: 'nijiiro' };
+  const m = showModal(`<h2>${ver ? 'バージョンの設定' : 'バージョンを追加'}</h2>
+    <label>バージョン名</label><input id="vName" value="${esc(m0.name)}" placeholder="例：ニジイロ2026">
+    <label>段位テーマ（段位の数と色）</label><select id="vTheme">${DAN_THEME_ORDER.map(k => `<option value="${k}"${m0.theme === k ? ' selected' : ''}>${esc(DAN_THEMES[k].name)}</option>`).join('')}</select>
+    <div id="vThemePrev" class="row" style="flex-wrap:wrap;gap:4px;margin:8px 0"></div>
+    <label>開催期間（任意）</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="vStart" type="date" value="${esc(m0.start || '')}"><span>〜</span><input id="vEnd" type="date" value="${esc(m0.end || '')}"></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">プレイヤーの「段位」タブで、開催期間の開始日が新しいバージョンから並びます。</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="vOk">保存</button></div>`);
+  const prev = () => { const k = m.querySelector('#vTheme').value, th = DAN_THEMES[k];
+    m.querySelector('#vThemePrev').innerHTML = th.ranks.map(r => `<span class="wood ${th.color(r)} sm"><span class="wt">${danName(r)}</span></span>`).join(''); };
+  m.querySelector('#vTheme').onchange = prev; prev();
+  m.querySelector('#vOk').onclick = async () => {
+    const name = m.querySelector('#vName').value.trim(), theme = m.querySelector('#vTheme').value;
+    const start = m.querySelector('#vStart').value || null, end = m.querySelector('#vEnd').value || null;
+    if (!name) { alert('バージョン名を入力してください。'); return; }
+    if (start && end && end < start) { alert('開催期間の終了日が開始日より前になっています。'); return; }
+    if (name !== ver && adVersions().includes(name)) { alert('その名前のバージョンはすでにあります。'); return; }
+    // テーマを変えて、今あるお題の段位がテーマから外れるときは確認する
+    const out = ver ? adDans().filter(d => d.version === ver && !DAN_THEMES[theme].ranks.includes(d.rank)) : [];
+    if (out.length && !confirm(`この段位テーマには無い段位のお題が${out.length}件あります（${out.map(d => danName(d.rank)).join('、')}）。\nお題は消えませんが、プレイヤーには表示されなくなります。保存しますか？`)) return;
+    if (ver && name !== ver && !confirm(`バージョン名を「${ver}」から「${name}」に変えます。このバージョンのお題もすべて新しい名前になります。よろしいですか？`)) return;
+    try {
+      const res = await api('adminSaveDanVersion', { adminKey, version: { name, theme, start, end, rename: ver && danVerMeta(ver) ? ver : (ver && ver !== name ? ver : '') } });
+      D.danVersions = res.versions; danSetVersionMeta(D.danVersions);
+      (res.renamed || []).forEach(d => { const i = D.dans.findIndex(x => x.id === d.id); if (i >= 0) D.dans[i] = d; });
+      dst.ver = name; m.remove(); toast('バージョンの設定を保存しました'); render();
+    } catch (e) { alert(e.message); }
+  };
 }
 function blankDanForm(version, rank) {
   const f = { kind: 'dan', id: newDanId(), isNew: true, version, rank, chartIds: ['', '', ''], soulRed: 100, soulGold: 100, conds: [], videoUrl: '', note: '', condsTouched: false };
@@ -111,7 +157,7 @@ function viewDanPresets() {
       <div class="row"><button class="btn sub small" data-psedit="${esc(set.id)}">名前・対象バージョンを変更</button><button class="btn sub small danger" data-psdel="${esc(set.id)}">セットを削除</button></div></div>
     <div class="muted" style="margin:4px 0 8px">対象バージョン：${(set.versions || []).map(esc).join('、') || '（なし）'}</div>
     <div class="tblwrap"><table class="rank"><tr><th>段位</th><th>条件（合格／金合格）</th><th></th></tr>
-      ${DAN_NAMES.map((_, r) => { const x = set.ranks && set.ranks[r]; return `<tr><td>${danPlate(r)}</td><td style="font-size:12px">${summary(x)}</td>
+      ${presetRanks(set).map(r => { const x = set.ranks && set.ranks[r]; return `<tr><td>${danPlate(r, false, presetVer(set, r))}</td><td style="font-size:12px">${summary(x)}</td>
         <td><button class="btn sub small" data-psrank="${esc(set.id)}" data-rank="${r}">${x ? '編集' : '設定'}</button></td></tr>`; }).join('')}
     </table></div></div>`).join('')}`;
   const editSet = set => {
@@ -139,7 +185,7 @@ function viewDanPresets() {
   });
   document.querySelectorAll('[data-psrank]').forEach(b => b.onclick = () => {
     const set = adPresets().find(p => p.id === b.dataset.psrank), rank = +b.dataset.rank, x = set.ranks && set.ranks[rank];
-    dst.form = { kind: 'preset', setId: set.id, setName: set.name, rank, isNew: !x, chartIds: ['', '', ''],
+    dst.form = { kind: 'preset', setId: set.id, setName: set.name, rank, isNew: !x, chartIds: ['', '', ''], previewVer: presetVer(set, rank),
       soulRed: x ? x.soulRed : 100, soulGold: x ? x.soulGold : 100, conds: x ? clone(x.conds || []) : [] };
     render();
   });
@@ -171,10 +217,10 @@ function viewDanFormAdmin() {
       <button type="button" class="btn sub small" id="dfPreLoad">読み込む</button></div>` : '';
   $('#danBody').innerHTML = `<button class="btn sub small" id="dfBack">‹ ${isPreset ? '条件プリセット' : 'お題の一覧'}</button>
   <div class="card" style="margin-top:10px">${isPreset ? `<h2>条件プリセット：${esc(f.setName)}</h2>
-    <div class="row" style="gap:10px">${danPlate(f.rank)}<span class="muted">値は空欄のままでも保存できます（お題を作るときに入力）</span></div>` : `<div class="row between" style="gap:8px"><h2 style="margin:0">${f.isNew ? 'お題を登録' : 'お題を編集'}</h2>${prePanel}</div>
+    <div class="row" style="gap:10px">${danPlate(f.rank, false, f.previewVer || '')}<span class="muted">値は空欄のままでも保存できます（お題を作るときに入力）</span></div>` : `<div class="row between" style="gap:8px"><h2 style="margin:0">${f.isNew ? 'お題を登録' : 'お題を編集'}</h2>${prePanel}</div>
     <div class="grid2">
       <div><label>バージョン</label><input id="dfVer" value="${esc(f.version)}" list="dverList"><datalist id="dverList">${adVersions().map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>
-      <div><label>段位</label><select id="dfRank">${DAN_NAMES.map((n, r) => `<option value="${r}"${f.rank === r ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div>
+      <div><label>段位</label><select id="dfRank">${rankOptions(f.version, f.rank)}</select></div></div>
     <label>課題曲</label>
     ${[0, 1, 2].map(i => { const s = adGetSong(f.chartIds[i]); return `<div class="pickrow">
       <b class="no">${i + 1}曲目</b>
@@ -186,7 +232,7 @@ function viewDanFormAdmin() {
       <div><label>魂ゲージ（合格・%以上。条件なしは空欄）</label><input id="dfSoulR" type="number" min="0" max="100" value="${f.soulRed ?? ''}"></div>
       <div><label class="gold-t">魂ゲージ（金合格・%以上）</label><input id="dfSoulG" type="number" min="0" max="100" value="${f.soulGold ?? ''}"></div></div>
     <h3>そのほかの条件（最大3つ）</h3>
-    ${!isPreset && f.presetFrom ? `<div class="hint" style="margin-bottom:6px">プリセット「${esc(f.presetFrom)}」の${esc(DAN_NAMES[f.rank])}の条件を入力してあります。自由に変更できます。</div>` : ''}
+    ${!isPreset && f.presetFrom ? `<div class="hint" style="margin-bottom:6px">プリセット「${esc(f.presetFrom)}」の${esc(danName(f.rank))}の条件を入力してあります。自由に変更できます。</div>` : ''}
     <div id="dfConds">${f.conds.map(condRow).join('')}</div>
     <div class="row">${f.conds.length < 3 ? '<button type="button" class="btn sub small" id="dfAddCond">＋ 条件を追加</button>' : ''}
       ${!isPreset && set ? `<button type="button" class="btn sub small" id="dfToPre">この条件をプリセット「${esc(set.name)}」に保存</button>` : ''}</div>
@@ -205,7 +251,11 @@ function viewDanFormAdmin() {
   $('#danBody').appendChild(style);
   const sync = () => {
     if (!isPreset) {
-      f.version = $('#dfVer').value.trim(); f.rank = +$('#dfRank').value;
+      f.version = $('#dfVer').value.trim();
+      // バージョンを変えたら、そのバージョンの段位テーマに合わせて段位の選択肢を作り直す
+      const rs = danTheme(f.version).ranks, sel = $('#dfRank');
+      if ([...sel.options].map(o => +o.value).join() !== rs.join()) { const keep = rs.includes(+sel.value) ? +sel.value : rs[0]; sel.innerHTML = rankOptions(f.version, keep); }
+      f.rank = +sel.value;
       [0, 1, 2].forEach(i => {
         const s = adGetSong(f.chartIds[i]);
         $('#dfc' + i).innerHTML = s && !s.shoko ? '<span class="ng-t">初項が未登録です（プレイヤーはスコアを手入力することになります）</span>' : '';
@@ -219,7 +269,8 @@ function viewDanFormAdmin() {
       if (c.scope === 'per') { c[lv] = Array.isArray(c[lv]) ? c[lv] : [null, null, null]; c[lv][+el.dataset.j] = v; } else c[lv] = v;
     });
     const prev = { ...f, conds: f.conds.map(c => ({ ...c, gold: c.scope === 'per' ? (Array.isArray(c.gold) && c.gold.some(x => x != null) ? c.gold : c.red) : (c.gold ?? c.red) })) };
-    $('#dfPrev').innerHTML = `<div class="dcard ${danClass(f.rank)}"><div class="dtop">${danPlate(f.rank)}<span class="ver">${esc(isPreset ? f.setName : f.version)}</span></div>
+    const pv = isPreset ? (f.previewVer || '') : f.version;
+    $('#dfPrev').innerHTML = `<div class="dcard ${danClass(f.rank, pv)}"><div class="dtop">${danPlate(f.rank, false, pv)}<span class="ver">${esc(isPreset ? f.setName : f.version)}</span></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">${danBodyHtml(prev, adCharts(prev), 'red', { noTracks: isPreset })}${danBodyHtml(prev, adCharts(prev), 'gold', { noTracks: isPreset })}</div></div>`;
   };
   // 条件を手で変えたら、以後はバージョンや段位を変えてもプリセットで上書きしない
@@ -239,8 +290,8 @@ function viewDanFormAdmin() {
   if ($('#dfPreLoad')) $('#dfPreLoad').onclick = () => {
     sync();
     const ps = adPresets().find(p => p.id === $('#dfPreSet').value), x = ps && ps.ranks && ps.ranks[f.rank];
-    if (!x) { alert(`プリセット「${ps ? ps.name : ''}」には${DAN_NAMES[f.rank]}の条件が設定されていません。\n「条件プリセット」タブで設定するか、別のプリセットを選んでください。`); return; }
-    if ((f.conds.length || f.condsTouched) && !confirm(`いまの魂ゲージと条件を、プリセット「${ps.name}」の${DAN_NAMES[f.rank]}の内容に置き換えますか？`)) return;
+    if (!x) { alert(`プリセット「${ps ? ps.name : ''}」には${danName(f.rank)}の条件が設定されていません。\n「条件プリセット」タブで設定するか、別のプリセットを選んでください。`); return; }
+    if ((f.conds.length || f.condsTouched) && !confirm(`いまの魂ゲージと条件を、プリセット「${ps.name}」の${danName(f.rank)}の内容に置き換えますか？`)) return;
     f.preSetId = ps.id; f.preSetManual = true;
     applyPreset(f, ps); viewDanFormAdmin();
   };
@@ -248,7 +299,7 @@ function viewDanFormAdmin() {
     sync();
     const target = preSetOf(f); if (!target) return;
     const has = target.ranks && target.ranks[f.rank];
-    if (!confirm(`この魂ゲージと条件を、プリセット「${target.name}」の${DAN_NAMES[f.rank]}として${has ? '上書き' : '保存'}しますか？\n（値もそのまま保存されます。あとで「条件プリセット」から空欄にもできます）`)) return;
+    if (!confirm(`この魂ゲージと条件を、プリセット「${target.name}」の${danName(f.rank)}として${has ? '上書き' : '保存'}しますか？\n（値もそのまま保存されます。あとで「条件プリセット」から空欄にもできます）`)) return;
     const next = clone(target); next.ranks = next.ranks || {};
     next.ranks[f.rank] = { soulRed: f.soulRed, soulGold: f.soulGold, conds: clone(f.conds) };
     if (await savePresetSet(next, `プリセット「${target.name}」に保存しました`)) viewDanFormAdmin();
@@ -279,7 +330,7 @@ function viewDanFormAdmin() {
       if (await savePresetSet(next, del ? 'この段位のプリセットを消しました' : 'プリセットを保存しました')) { dst.form = null; render(); }
     };
     $('#dfSave').onclick = () => savePre(false);
-    if ($('#dfDel')) $('#dfDel').onclick = () => { if (confirm(`${DAN_NAMES[f.rank]}のプリセットを消しますか？`)) savePre(true); };
+    if ($('#dfDel')) $('#dfDel').onclick = () => { if (confirm(`${danName(f.rank)}のプリセットを消しますか？`)) savePre(true); };
   } else {
     $('#dfSave').onclick = () => saveDanDef(false);
     if ($('#dfDel')) $('#dfDel').onclick = () => { if (confirm('このお題を削除しますか？（挑戦記録は残りますが、プレイヤー画面には表示されなくなります）')) saveDanDef(true); };
@@ -391,7 +442,7 @@ function viewDanRecs() {
         : (r.status === 'rejected' ? `<button class="btn sub small" data-drst="ok" data-rid="${esc(r.id)}">却下を取消</button>` : `<button class="btn sub small danger" data-drst="rejected" data-rid="${esc(r.id)}">却下</button>`) +
           `<button class="btn sub small danger" data-drdel="delete" data-rid="${esc(r.id)}">削除</button>`);
       return `<tr class="${r.deleted ? 'rej' : ''}"><td class="muted">${fmtDay(r.receivedAt)}</td><td>${esc(pname(r.playerId))}</td>
-        <td>${d ? danPlate(d.rank) + `<span class="raw">${esc(d.version)}</span>` : '<span class="muted">（お題なし）</span>'}</td>
+        <td>${d ? danPlate(d.rank, false, d.version) + `<span class="raw">${esc(d.version)}</span>` : '<span class="muted">（お題なし）</span>'}</td>
         <td>${danEmblem(e.played ? e.result : 'fail', e.frame)}${e.played < 3 ? `<span class="raw">${e.played}曲目で終了</span>` : ''}</td>
         <td class="n">${r.soul == null ? '—' : r.soul + '%'}</td><td class="n">${nph(r) || '—'}</td><td class="muted">${fmtDate(r.playedAt)}</td>
         <td>${stHtml}</td><td><div class="row" style="flex-wrap:nowrap">${act}</div></td></tr>`; }).join('')}
@@ -426,7 +477,7 @@ function showDanRecAdmin(rid) {
   if (!r) return;
   const charts = d ? adCharts(d) : [null, null, null], e = d ? danEval(d, r, charts) : null;
   const m = showModal(`<h2>${esc(pname(r.playerId))}：${d ? esc(d.version + ' ' + d.name) : '（お題なし）'}</h2>
-    <div class="row" style="gap:10px">${d ? danPlate(d.rank) : ''}${e ? danEmblem(e.played ? e.result : 'fail', e.frame) : ''}
+    <div class="row" style="gap:10px">${d ? danPlate(d.rank, false, d.version) : ''}${e ? danEmblem(e.played ? e.result : 'fail', e.frame) : ''}
       <span class="muted">${fmtDate(r.playedAt)}・魂 ${r.soul == null ? '—' : r.soul + '%'}${r.combo != null ? `・最大コンボ ${r.combo}` : ''}</span></div>
     ${r.result !== (e && e.result) ? `<div class="muted">記録時の判定：${esc(danLabel(r.result, r.frame))}</div>` : ''}
     <div class="tblwrap" style="margin-top:8px"><table class="rank"><tr><th>曲</th><th class="n">スコア</th><th class="n">良/可/不可/連打</th></tr>

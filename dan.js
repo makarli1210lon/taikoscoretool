@@ -2,8 +2,55 @@
    プレイヤー画面（index.html）と管理者画面（admin.html）の両方で使う。common.js の後に読み込む */
 'use strict';
 const DAN_NAMES = ['五級', '四級', '三級', '二級', '一級', '初段', '二段', '三段', '四段', '五段', '六段', '七段', '八段', '九段', '十段', '玄人', '名人', '超人', '達人'];
-/** プレートの色の区分（五級〜一級：黄、初段〜五段：青、六段〜十段：赤、玄人〜超人：銀、達人：金） */
-const danClass = rank => rank < 5 ? 'kyu' : rank < 10 ? 'low' : rank < 15 ? 'high' : rank < 18 ? 'silver' : 'gold';
+/**
+ * 段位の番号（rank）。ニジイロ2020以降の19段階を 0〜18 とし、旧作の段位は前後に足す（登録済みのお題の番号は変わらない）
+ *  -6 初級、-5 十級 … -1 六級、0 五級 … 18 達人、100 先鋒 … 104 大将（カツドン）
+ */
+const DAN_RANK_NAME = Object.assign({ '-6': '初級', '-5': '十級', '-4': '九級', '-3': '八級', '-2': '七級', '-1': '六級' },
+  Object.fromEntries(DAN_NAMES.map((n, i) => [i, n])), { 100: '先鋒', 101: '次鋒', 102: '中堅', 103: '副将', 104: '大将' });
+const danName = rank => DAN_RANK_NAME[rank] || '';
+const danValidRank = r => Object.prototype.hasOwnProperty.call(DAN_RANK_NAME, r);
+const rng = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+/** 色の区分（プレートの色）：ニジイロ以降の5色と、旧作の色 */
+const DAN_CLASSIC = r => r < 0 ? 'c-ly' : r < 5 ? 'c-br' : r < 10 ? 'c-dg' : r < 15 ? 'c-rd' : r < 18 ? 'silver' : 'gold';
+/**
+ * 段位テーマ：バージョンごとに、段位の数と色が違う
+ *  ranks：上から下ではなく低い順。color：rank → 色の区分
+ */
+const DAN_THEMES = {
+  nijiiro: { name: 'ニジイロ2020〜（19段位）', ranks: rng(0, 18), color: r => r < 5 ? 'kyu' : r < 10 ? 'low' : r < 15 ? 'high' : r < 18 ? 'silver' : 'gold' },
+  green: { name: 'ムラサキ〜グリーン（25段位）', ranks: rng(-6, 18), color: DAN_CLASSIC },
+  kimidori: { name: 'キミドリ（22段位）', ranks: [...rng(-6, 14), 18], color: DAN_CLASSIC },
+  momoiro: { name: 'モモイロ（16段位）', ranks: [-6, ...rng(1, 14), 18], color: r => r === -6 || r === 1 ? 'c-ly' : DAN_CLASSIC(r) },
+  sorairo: { name: 'ソライロ（15段位）', ranks: [-6, ...rng(1, 14)], color: r => r === -6 || r === 1 ? 'c-ly' : DAN_CLASSIC(r) },
+  katsudon: { name: 'カツドン（5段位）', ranks: rng(100, 104), color: r => ({ 100: 'c-ly', 101: 'c-dy', 102: 'c-br', 103: 'c-dg', 104: 'c-rd' }[r] || 'c-rd') },
+};
+const DAN_THEME_ORDER = ['nijiiro', 'green', 'kimidori', 'momoiro', 'sorairo', 'katsudon'];
+/**
+ * バージョンの設定（テーマ・開催期間）。index.html と admin.html がそれぞれ読み込んだデータで danSetVersionMeta を呼ぶ
+ *  未登録のバージョンはニジイロ2020〜として扱う（これまでに登録したお題はすべてこの形式）
+ */
+let DAN_VER_META = {};
+function danSetVersionMeta(list) { DAN_VER_META = {}; (list || []).forEach(v => { if (v && v.name && !v.deleted) DAN_VER_META[v.name] = v; }); }
+const danVerMeta = ver => DAN_VER_META[ver] || null;
+const danThemeKey = ver => { const m = DAN_VER_META[ver]; return m && DAN_THEMES[m.theme] ? m.theme : 'nijiiro'; };
+const danTheme = ver => DAN_THEMES[danThemeKey(ver)];
+/** プレートの色の区分。ver を省くとニジイロ2020〜の色 */
+const danClass = (rank, ver) => (ver ? danTheme(ver) : DAN_THEMES.nijiiro).color(rank);
+/** 開催期間の表示（2025/7/17〜2026/7/15、終了日なしは「〜」まで） */
+const danPeriodText = m => {
+  if (!m || (!m.start && !m.end)) return '';
+  const f = s => { if (!s) return ''; const [y, mo, d] = String(s).split('-').map(Number); return `${y}/${mo}/${d}`; };
+  return `${f(m.start)}〜${f(m.end)}`;
+};
+/** バージョンの並び：開催開始日が新しい順（無いものは名前の順で後ろ） */
+function danSortVersions(vers) {
+  return [...vers].sort((a, b) => {
+    const sa = (DAN_VER_META[a] || {}).start || '', sb = (DAN_VER_META[b] || {}).start || '';
+    if (sa !== sb) return sb.localeCompare(sa);
+    return b.localeCompare(a, 'ja', { numeric: true });
+  });
+}
 const DAN_COND = { good: '良の数', ok: '可の数', bad: '不可の数', roll: '連打数', score: 'スコア', combo: '最大コンボ数', hit: 'たたけた数' };
 const DAN_COND_ORDER = ['good', 'ok', 'bad', 'roll', 'score', 'combo', 'hit'];
 const DAN_OP = { ge: '以上', lt: '未満' };
@@ -97,7 +144,7 @@ function danBest(recs) {
 const danTotalScore = r => (r.tracks || []).reduce((a, t) => a + (t && t.score || 0), 0);
 
 /* ---------- 段位プレート（木目の板。文字は Yuji Syuku から段位名の文字だけを収めたフォント） ---------- */
-const danPlate = (rank, lg) => `<span class="wood ${danClass(rank)}${lg ? ' lg' : ''}" role="img" aria-label="${DAN_NAMES[rank]}"><span class="wt">${DAN_NAMES[rank]}</span></span>`;
+const danPlate = (rank, lg, ver) => `<span class="wood ${danClass(rank, ver)}${lg ? ' lg' : ''}" role="img" aria-label="${danName(rank)}"><span class="wt">${danName(rank)}</span></span>`;
 
 /* ---------- 合格エンブレム（筆で描いた丸＝枠の種類、中の「合格」の色＝赤合格・金合格） ---------- */
 // 「不」「合」「格」の字形：Yuji Syuku（SIL Open Font License）から取り出した輪郭。フォントの読み込み不要

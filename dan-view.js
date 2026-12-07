@@ -108,8 +108,9 @@ function setIncDan(on) { danSt.incDan = !!on; try { localStorage.setItem('taikoS
 /* ===================== データ ===================== */
 function normDan(d) {
   if (!d || !d.id || d.rank == null) return null;
-  const rank = Math.max(0, Math.min(DAN_NAMES.length - 1, n0(d.rank)));
-  return { id: String(d.id), version: String(d.version || ''), rank, name: DAN_NAMES[rank],
+  const rank = Number(d.rank);
+  if (!danValidRank(rank)) return null;   // 知らない段位番号（新しいサーバーのデータなど）は読み飛ばす
+  return { id: String(d.id), version: String(d.version || ''), rank, name: danName(rank),
     chartIds: Array.isArray(d.chartIds) ? d.chartIds.slice(0, 3) : [], soulRed: nn(d.soulRed), soulGold: nn(d.soulGold),
     conds: Array.isArray(d.conds) ? d.conds.slice(0, 3) : [], videoUrl: isHttps(d.videoUrl) ? d.videoUrl : '', note: String(d.note || ''),
     updatedAt: d.updatedAt || '', deleted: !!d.deleted };
@@ -135,7 +136,7 @@ function normDanRec(r) {
 const danById = id => cached('danIdx', () => new Map((db.dans || []).map(d => [d.id, d]))).get(id) || null;
 const liveDans = () => cached('liveDans', () => (db.dans || []).filter(d => !d.deleted));
 /** バージョン名の一覧（数字を含めて新しい順） */
-const danVersions = () => cached('danVers', () => [...new Set(liveDans().map(d => d.version))].sort((a, b) => b.localeCompare(a, 'ja', { numeric: true })));
+const danVersions = () => cached('danVers', () => danSortVersions(new Set(liveDans().map(d => d.version))));
 const danOf = (ver, rank) => liveDans().find(d => d.version === ver && d.rank === rank) || null;
 const danCharts = dan => [0, 1, 2].map(i => getSong(dan.chartIds[i]));
 const myDanRecs = danId => cached('myDanRecs', () => {
@@ -250,15 +251,16 @@ function viewDanList() {
   }
   // 現在の段位：このバージョンで合格したいちばん上の段位
   let cur = null;
-  for (let rank = DAN_NAMES.length - 1; rank >= 0 && !cur; rank--) {
-    const d = danOf(ver, rank); if (!d) continue;
+  const ranks = danTheme(ver).ranks;   // バージョンの段位テーマに合わせた段位の並び（低い順）
+  for (let i = ranks.length - 1; i >= 0 && !cur; i--) {
+    const d = danOf(ver, ranks[i]); if (!d) continue;
     const b = danBestOf(d.id); if (b && b.result !== 'fail') cur = { d, b };
   }
   const card = rank => {
-    const d = danOf(ver, rank), cls = danClass(rank);
+    const d = danOf(ver, rank), cls = danClass(rank, ver);
     if (!d) return ''; // 本家と同じく、そのバージョンに登録されている段位だけを表示
     const b = danBestOf(d.id), open = danSt.open.has(d.id), mode = danSt.mode[d.id] || 'red';
-    return `<div class="dcard ${cls}" data-dcard="${esc(d.id)}"><div class="dtop" data-dtoggle="${esc(d.id)}">${danPlate(rank)}<span class="ver">${esc(ver)}</span><span class="sp"></span>
+    return `<div class="dcard ${cls}" data-dcard="${esc(d.id)}"><div class="dtop" data-dtoggle="${esc(d.id)}">${danPlate(rank, false, ver)}<span class="ver">${esc(ver)}</span><span class="sp"></span>
       ${danEmblem(b && b.result, b && b.frame)}
       ${d.videoUrl ? `<a class="ibtn yt" href="${esc(d.videoUrl)}" target="_blank" rel="noopener" title="お手本動画" aria-label="お手本動画">▶</a>` : '<span class="ibtn yt off" aria-hidden="true">▶</span>'}
       <button type="button" class="ibtn" aria-label="${open ? '閉じる' : '開く'}" aria-expanded="${open}">${open ? '︿' : '﹀'}</button></div>
@@ -268,9 +270,10 @@ function viewDanList() {
   <div class="card" style="padding:10px 14px">
     <div class="row between"><h2 style="margin:0">段位道場</h2>
       ${vers.length > 1 ? `<select id="danVer" style="width:auto;padding:6px 8px;font-size:13px">${vers.map(v => `<option${v === ver ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>` : `<span class="muted">${esc(ver)}</span>`}</div>
-    <div class="row" style="margin-top:8px;gap:10px"><span class="muted">現在の段位</span>${cur ? danPlate(cur.d.rank) + danEmblem(cur.b.result, cur.b.frame) : '<span class="muted">まだありません</span>'}</div>
+    ${danPeriodText(danVerMeta(ver)) ? `<div class="muted" style="font-size:12px;margin-top:4px">開催期間 ${danPeriodText(danVerMeta(ver))}</div>` : ''}
+    <div class="row" style="margin-top:8px;gap:10px"><span class="muted">現在の段位</span>${cur ? danPlate(cur.d.rank, false, ver) + danEmblem(cur.b.result, cur.b.frame) : '<span class="muted">まだありません</span>'}</div>
   </div>
-  ${DAN_NAMES.map((_, rank) => card(rank)).join('')}`;
+  ${ranks.map(rank => card(rank)).join('')}`;
   if ($('#danVer')) $('#danVer').onchange = e => { danSt.ver = e.target.value; render(); };
   document.querySelectorAll('[data-dtoggle]').forEach(el => el.onclick = e => {
     if (e.target.closest('a')) return; // 動画リンクはそのまま開く
@@ -321,7 +324,7 @@ function viewDanPage(id) {
   });
   // 到達ファネル：挑戦 → 2曲目到達 → 3曲目到達（→ 0-0通過）→ 合格
   const fGold = (danSt.mode[d.id] || 'red') === 'gold';
-  const zz = d.rank >= 15 ? evs.filter(x => [0, 1].every(i => { const t = x.r.tracks && x.r.tracks[i]; return t && t.ok === 0 && t.bad === 0; })).length : 0;
+  const zz = d.rank >= 15 && d.rank <= 18 ? evs.filter(x => [0, 1].every(i => { const t = x.r.tracks && x.r.tracks[i]; return t && t.ok === 0 && t.bad === 0; })).length : 0;
   const fRows = [
     ['挑戦', evs.length, 'f1'],
     ['2曲目到達', evs.filter(x => x.e.played >= 2).length, 'f2'],
@@ -426,7 +429,7 @@ function viewDanPage(id) {
   </div>`;
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ 段位一覧</button>
   <div class="card" style="margin-top:10px">
-    <div class="danhead">${danPlate(d.rank, true)}<div style="min-width:0"><div class="ver">${esc(d.version)}</div>
+    <div class="danhead">${danPlate(d.rank, true, d.version)}<div style="min-width:0"><div class="ver">${esc(d.version)}</div>
       <div style="margin-top:4px">${danEmblem(best && best.result, best && best.frame, true)}</div>
       <div class="meta" style="margin-top:4px">挑戦 ${recs.length}回${recs.length ? `・最高 ${maxPlayed}曲目まで` : ''}</div></div>
       ${d.videoUrl ? `<a class="ibtn yt" style="margin-left:auto;background:var(--soft)" href="${esc(d.videoUrl)}" target="_blank" rel="noopener" aria-label="お手本動画">▶</a>` : ''}</div>
@@ -434,7 +437,7 @@ function viewDanPage(id) {
     <button class="btn" id="danRecord">この段位の挑戦を記録する</button>
     <div class="btnrow" style="margin-top:8px"><button class="btn sub" id="danImg">進捗画像を作る</button><button class="btn sub" id="danCal">📅 カレンダー・グラフ</button></div>
   </div>
-  <div class="dcard ${danClass(d.rank)}" data-dcard="${esc(d.id)}">${danBodyHtml(d, charts, danSt.mode[d.id] || 'red', { chartLink: true })}</div>
+  <div class="dcard ${danClass(d.rank, d.version)}" data-dcard="${esc(d.id)}">${danBodyHtml(d, charts, danSt.mode[d.id] || 'red', { chartLink: true })}</div>
   <div class="card"><h2>段位内ベスト</h2>
     ${recs.length ? `
     <div class="kv2"><span>最高結果</span><b>${danEmblem(best.result, best.frame)} <span class="muted">${fmtDate(best.playedAt)}</span></b></div>
@@ -572,7 +575,7 @@ function viewDanForm(danId, editId) {
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ ${rec ? '戻る' : '段位ページ'}</button>
   <div class="card" style="margin-top:10px">
     <h2>${rec ? '挑戦の記録を編集' : '段位道場の挑戦を記録'}</h2>
-    <div class="row" style="gap:8px">${danPlate(d.rank, false)}<span class="ver">${esc(d.version)}</span></div>
+    <div class="row" style="gap:8px">${danPlate(d.rank, false, d.version)}<span class="ver">${esc(d.version)}</span></div>
     <div class="muted" style="margin-top:6px">途中で終わった（打ち切りになった）曲は空欄のままにしてください。</div>
     ${[0, 1, 2].map(tin).join('')}
     ${totCombo ? `<label>最大コンボ数（3曲通し）</label><input id="dcombo" type="number" inputmode="numeric" min="0" value="${rec && rec.combo != null ? rec.combo : ''}" placeholder="全曲不可0なら空欄で自動">` : ''}
@@ -693,7 +696,7 @@ function viewDanRec(id) {
   const goldGap = e.result === 'red' ? e.conds.filter(x => !x.pass.gold).map(x => DAN_COND[x.c.type]).concat(e.soul && !e.soul.pass.gold ? ['魂ゲージ'] : []) : [];
   $('#view').innerHTML = `<button class="btn sub small back" id="back">‹ 戻る</button>
   <div class="card" style="margin-top:10px;text-align:center">
-    <div>${danPlate(d.rank, true)}</div><div class="ver" style="margin-top:4px">${esc(d.version)}</div>
+    <div>${danPlate(d.rank, true, d.version)}</div><div class="ver" style="margin-top:4px">${esc(d.version)}</div>
     <div style="margin-top:10px">${danEmblem(e.played ? e.result : 'fail', e.frame, true)}</div>
     <div class="muted num" style="margin-top:8px">${fmtDate(r.playedAt)}${r.soul != null ? `・魂ゲージ ${r.soul}%` : ''}</div>
     <div style="margin-top:6px">${badges}${goldGap.length ? `<span class="badge b-mute">金合格まで：${esc(goldGap.join('・'))}</span>` : ''}</div>
@@ -748,4 +751,4 @@ function incDanToggle(chartId) {
 }
 function bindIncDan() { const el = $('#incDan'); if (el) el.onchange = () => setIncDan(el.checked); }
 /** 段位内プレイの印（例：🏯 超人 1曲目） */
-const danBadge = v => `<span class="badge b-dan">🏯 ${DAN_NAMES[v._dan.rank]} ${v._dan.track + 1}曲目</span>`;
+const danBadge = v => `<span class="badge b-dan">🏯 ${danName(v._dan.rank)} ${v._dan.track + 1}曲目</span>`;
