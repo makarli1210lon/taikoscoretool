@@ -161,7 +161,7 @@ function unitsFor(ev) {
 }
 function rankUnit(u, ev) {
   const best = new Map(), plays = new Map(), fin = isFinal(ev);
-  let noPhoto = 0, rejected = 0, aboveN = 0;
+  let noPhoto = 0, rejected = 0, aboveN = 0, brOut = 0;
   for (const r of fin ? snapRecs(ev) : recs()) {
     if (!u.allIds.has(r.songId) || (!fin && !inPeriod(r, ev))) continue;
     if (!u.ids.has(r.songId)) { aboveN++; continue; } // 基準コースより上：保存のみ
@@ -170,13 +170,14 @@ function rankUnit(u, ev) {
     // 確定結果は締切時に確認済み、または管理者が追加したものなので写真の有無は問わない
     if (fin ? (r.score == null || r.status === 'rejected') : !usable(r)) continue;
     const chart = getSong(r.songId); if (!chart) continue;
+    if (ev && eventBrWhy(ev, chart, r)) { brOut++; continue; }   // 譜面分岐の指定・ノーツ数の範囲に合わない
     const adj = adjScore(r, chart.course, u.cfg);
     const cur = best.get(r.playerId);
     if (!cur || adj > cur.adj || (adj === cur.adj && ts(r.playedAt) < ts(cur.r.playedAt))) best.set(r.playerId, { r, adj, chart });
   }
   const rows = [...best.values()].sort((a, b) => b.adj - a.adj || ts(a.r.playedAt) - ts(b.r.playedAt));
   withRanks(rows, x => x.adj);
-  return { rows, plays, noPhoto, rejected, aboveN };
+  return { rows, plays, noPhoto, rejected, aboveN, brOut };
 }
 /** 同点は同順位（1,1,3…） */
 function withRanks(rows, val) { rows.forEach((r, i) => { r._rank = i > 0 && val(rows[i - 1]) === val(r) ? rows[i - 1]._rank : i + 1; }); return rows; }
@@ -258,7 +259,7 @@ function unitCard(u, ev) {
   const res = rankUnit(u, ev), song = !u.chart;
   return `<div class="card">
     <div class="evrow"><div><h2 style="margin:0">${unitTitle(u)}</h2>
-      <div class="muted">${unitSub(u)}・対象${res.rows.length}人・写真なし${res.noPhoto}件・却下${res.rejected}件${res.aboveN ? `・対象外コース${res.aboveN}件` : ''}</div></div>
+      <div class="muted">${unitSub(u)}・対象${res.rows.length}人・写真なし${res.noPhoto}件・却下${res.rejected}件${res.aboveN ? `・対象外コース${res.aboveN}件` : ''}${res.brOut ? `・譜面分岐の対象外${res.brOut}件` : ''}</div></div>
       <div class="row" style="flex-wrap:nowrap"><button class="btn sub small" data-detail="${esc(u.key)}">${st.detail === u.key ? '全記録を閉じる' : '全記録'}</button><button class="btn small" data-img="${esc(u.key)}">画像</button></div></div>
     ${res.rows.length ? `<div class="tblwrap"><table class="rank"><tr><th>順位</th><th>プレイヤー</th>${song ? '<th>コース</th>' : ''}<th class="n">${song ? '補正後' : 'スコア'}</th><th class="n">良/可/不可/連打</th><th>プレイ日時</th><th class="n">回数</th><th></th></tr>` +
       res.rows.map(x => `<tr><td class="rk rk${x._rank}">${x._rank}</td><td>${esc(pname(x.r.playerId))} <span class="muted">@${esc(x.r.playerId)}</span></td>
@@ -457,12 +458,12 @@ function viewEvents() {
   else $('#evNew').onclick = () => {
     const s = new Date(); s.setSeconds(0, 0);
     const e = new Date(s.getTime() + 14 * DAY_MS); e.setHours(23, 59, 0, 0);
-    st.eventForm = { id: '', newId: 'e_' + rand(10), name: '', start: toLocalInput(s), end: toLocalInput(e), note: '', multi: true, chartIds: new Set(), songs: [] }; render();
+    st.eventForm = { id: '', newId: 'e_' + rand(10), name: '', start: toLocalInput(s), end: toLocalInput(e), note: '', multi: true, chartIds: new Set(), songs: [], chartBr: {} }; render();
   };
   document.querySelectorAll('[data-evedit]').forEach(b => b.onclick = () => {
     const e = D.events.find(x => x.id === b.dataset.evedit);
     st.eventForm = { id: e.id, name: e.name, start: toLocalInput(new Date(e.start)), end: toLocalInput(new Date(e.end)), note: e.note || '',
-      multi: isMulti(e), chartIds: new Set(e.chartIds || []), finalized: !!e.finalizedAt,
+      multi: isMulti(e), chartIds: new Set(e.chartIds || []), finalized: !!e.finalizedAt, chartBr: { ...(e.chartBr || {}) },
       songs: resolveEventSongs(e, D.songs).map(x => ({ title: x.group.title, base: x.cfg.base, hcOn: !!x.cfg.hcOn, hc: { ...x.cfg.hc }, roll: { ...x.cfg.roll } })) };
     render(); window.scrollTo(0, 0);
   });
@@ -488,7 +489,17 @@ function eventFormHtml(f) {
     <button class="btn sub" id="evCancel">キャンセル</button></div>`;
 }
 /** 曲単位の設定カード（基準コース・ハンデ有無・コース別ハンデと連打単価） */
-function songCfgHtml(it, i) {
+/** 大会の譜面分岐の指定（分岐のある譜面だけ）：不問／普通／玄人／達人 */
+function evBrSelect(f, s) {
+  if (!brOf(s)) return '';
+  const cur = f.chartBr[s.id] || '';
+  return ` <select class="evbr" data-evbr="${s.id}" title="譜面分岐の指定"><option value="">分岐不問</option>${brList(s).map(k => `<option value="${k}"${cur === k ? ' selected' : ''}>${BR_NAMES[k]}譜面</option>`).join('')}</select>`;
+}
+function bindEvBr(f) {
+  document.querySelectorAll('[data-evbr]').forEach(el => { el.onclick = e => e.stopPropagation();
+    el.onchange = () => { if (el.value) f.chartBr[el.dataset.evbr] = el.value; else delete f.chartBr[el.dataset.evbr]; }; });
+}
+function songCfgHtml(it, i, f) {
   const g = groupMap().get(it.title);
   if (!g) return `<div class="cfg"><div class="evrow"><strong>${esc(it.title)}</strong><button class="btn sub small" data-rmsong="${i}">外す</button></div><div class="muted">この曲は楽曲リストにありません。</div></div>`;
   const has = COURSE_ORDER.filter(c => g.charts.some(x => x.course === c));
@@ -505,6 +516,7 @@ function songCfgHtml(it, i) {
         <td><input type="number" step="1000" data-hc="${i}" data-c="${c}" value="${it.hc[c] ?? defaultHc(it.base, c)}"></td>
         <td><input type="number" step="1" min="0" data-roll="${i}" data-c="${c}" value="${it.roll[c] ?? defaultRoll(it.base, c)}"></td></tr>`).join('')}</table>
       <button class="btn sub small" data-reset="${i}" style="margin-top:8px">初期値に戻す</button>` : ''}
+    ${(() => { const bc = g.charts.filter(c => brOf(c) && courseIdx(c.course) <= bi); return bc.length && f ? `<div class="evbrs">譜面分岐の指定：${bc.map(c => `<span class="cc-${c.course}"><b style="color:var(--cc)">${lbl(c.course)}</b>${evBrSelect(f, c)}</span>`).join('　')}</div>` : ''; })()}
     <div class="muted" style="margin-top:6px">${exc.length ? `${exc.map(lbl).join('・')}は対象外（記録の保存のみ）。` : ''}補正後＝素点−100×連打＋連打1打×連打＋ハンデ</div></div>`;
 }
 function bindEventForm(f) {
@@ -513,11 +525,13 @@ function bindEventForm(f) {
     $('#evCount').textContent = f.multi ? `課題譜面（${f.chartIds.size}譜面）` : `課題楽曲（${f.songs.length}曲）`;
     if (f.multi) {
       $('#evChips').innerHTML = [...f.chartIds].map(getSong).filter(Boolean).map(s =>
-        `<span class="chip cc-${s.course}">${esc(s.title)} <b>${esc(cshort(s))}</b><button data-rm="${s.id}" title="外す">×</button></span>`).join('') || '<div class="muted">まだ選ばれていません。</div>';
-      document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { f.chartIds.delete(b.dataset.rm); chips(); list(); });
+        `<span class="chip cc-${s.course}">${esc(s.title)} <b>${esc(cshort(s))}</b>${evBrSelect(f, s)}<button data-rm="${s.id}" title="外す">×</button></span>`).join('') || '<div class="muted">まだ選ばれていません。</div>';
+      document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { f.chartIds.delete(b.dataset.rm); delete f.chartBr[b.dataset.rm]; chips(); list(); });
+      bindEvBr(f);
       return;
     }
-    $('#evChips').innerHTML = f.songs.map(songCfgHtml).join('') || '<div class="muted">まだ選ばれていません。</div>';
+    $('#evChips').innerHTML = f.songs.map((it, i) => songCfgHtml(it, i, f)).join('') || '<div class="muted">まだ選ばれていません。</div>';
+    bindEvBr(f);
     document.querySelectorAll('[data-rmsong]').forEach(b => b.onclick = () => { f.songs.splice(Number(b.dataset.rmsong), 1); chips(); list(); });
     document.querySelectorAll('[data-base]').forEach(s => s.onchange = () => { const it = f.songs[s.dataset.base]; it.base = s.value; it.hc = {}; it.roll = {}; chips(); });
     document.querySelectorAll('[data-hcon]').forEach(s => s.onchange = () => { f.songs[s.dataset.hcon].hcOn = s.value === '1'; chips(); });
@@ -526,7 +540,7 @@ function bindEventForm(f) {
     document.querySelectorAll('[data-roll]').forEach(inp => inp.oninput = () => { const v = Math.round(Number(inp.value)); f.songs[inp.dataset.roll].roll[inp.dataset.c] = isFinite(v) && v >= 0 ? v : 0; });
   };
   const list = () => {
-    const gs = filterSortGroups(groupMap(), st.evQ, '', 'title').slice(0, 40);
+    const gs = filterSortGroups(groupMap(), st.evQ, '', 'title').filter(g => !g.removed).slice(0, 40);   // 削除曲は大会の課題曲に選べない
     if (f.multi) {
       $('#evList').innerHTML = gs.map(g => `<div class="item"><strong>${esc(g.title)}</strong> ${genreTag(g.genre)}${courseButtons(g, f.chartIds, 'pick')}</div>`).join('') || '<div class="muted">該当する楽曲がありません。</div>';
       document.querySelectorAll('#evList .cbtn[data-id]').forEach(b => b.onclick = () => { const id = b.dataset.id; if (f.chartIds.has(id)) f.chartIds.delete(id); else f.chartIds.add(id); chips(); list(); });
@@ -563,7 +577,7 @@ function bindEventForm(f) {
     }).filter(Boolean);
     if (f.multi ? !f.chartIds.size : !songCfg.length) { alert(f.multi ? '課題譜面を1つ以上選んでください。' : '課題楽曲を1曲以上選んでください。'); return; }
     await saveEvent({ id: f.id || f.newId, name: f.name.trim(), start: isoLocal(s), end: isoLocal(e), note: f.note.trim(),
-      multiCourse: f.multi, chartIds: [...f.chartIds], songCfg });
+      multiCourse: f.multi, chartIds: [...f.chartIds], songCfg, chartBr: f.chartBr || {} });
   };
   if ($('#evDel')) $('#evDel').onclick = async () => {
     if (!confirm('この大会を削除しますか？（記録は消えません）')) return;
@@ -623,9 +637,14 @@ function renderSongList() {
 function songInfoFields(g) {
   return `<div class="grid2">
     <div><label>作曲者（任意）</label><input id="sComposer" maxlength="60" value="${esc(g ? g.composer : '')}" autocomplete="off"></div>
-    <div><label>アーケード追加日（任意）</label><input id="sAdded" type="date" value="${esc(g ? g.addedDate : '')}"></div></div>`;
+    <div><label>アーケード追加日（任意）</label><input id="sAdded" type="date" value="${esc(g ? g.addedDate : '')}"></div></div>
+    ${g ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="sRemoved"${g.removed ? ' checked' : ''}> 削除曲（アーケードから削除された曲）</label>
+    <div class="grid2"><div><label>アーケードからの削除日（任意）</label><input id="sRemovedDate" type="date" value="${esc(g.removedDate || '')}"></div></div>
+    <div class="muted" style="font-size:12px">削除曲は灰色・取り消し線で表示し、大会の課題曲には選べなくなります。スコアの登録や、段位・外伝の課題曲としては今まで通り使えます。</div>` : ''}`;
 }
-const readInfo = () => ({ composer: $('#sComposer').value.trim().slice(0, 60), addedDate: isYmd($('#sAdded').value) ? $('#sAdded').value : '' });
+const readInfo = () => { const rm = $('#sRemoved') ? $('#sRemoved').checked : false;
+  return { composer: $('#sComposer').value.trim().slice(0, 60), addedDate: isYmd($('#sAdded').value) ? $('#sAdded').value : '',
+    ...($('#sRemoved') ? { removed: rm, removedDate: rm && isYmd($('#sRemovedDate').value) ? $('#sRemovedDate').value : '' } : {}) }; };
 function songFormHtml(f) {
   const gm = groupMap();
   if (f.mode === 'editGroup') {
@@ -658,6 +677,7 @@ function songFormHtml(f) {
         <label><input type="radio" name="sTag" value="kojinsa"${tag === 'kojinsa' ? ' checked' : ''}> 個人差</label></div></div>
     <div class="grid2"><div><label>最大コンボ数</label><input id="sCombo" type="number" inputmode="numeric" min="0" value="${sv('maxCombo')}"></div>
       <div><label>初項（良1回の点）</label><input id="sShoko" type="number" inputmode="numeric" min="0" value="${sv('shoko')}" placeholder="不明なら空欄"></div></div>
+    ${brEditorHtml(ed)}
     ${urlField('sWiki', '攻略wikiのURL（任意・https://〜）', sv('wikiUrl'))}${urlField('sVideo', 'プレイ動画のURL（任意・https://〜）', sv('videoUrl'))}
     <div class="muted" style="margin-top:6px">プレイヤーの詳細ページには、攻略URLがある場合だけ「攻略」「▶」が表示されます（動画のみでは表示されません）。</div>
     ${ed && ed.createdBy && ed.createdBy !== 'admin' ? `<div class="muted" style="margin-top:6px">👤 ${esc(ed.createdBy)} が追加した譜面です。</div>` : ''}
@@ -740,7 +760,7 @@ function bindSongForm(f) {
   }
   bindUrlFields($('#tabBody'));
   const toggle = () => { const lv = Number($('#sLevel').value), t = $('#sTier').value; $('#subWrap').classList.toggle('hidden', lv !== 10); $('#tagWrap').classList.toggle('hidden', !(lv === 10 && TAGGED.has(t))); };
-  $('#sLevel').onchange = toggle; $('#sTier').onchange = toggle; toggle();
+  $('#sLevel').onchange = toggle; $('#sTier').onchange = toggle; toggle(); brEditorBind();
   $('#sSave').onclick = async () => {
     const ed = f.mode === 'editChart' ? getSong(f.id) : null;
     let title, genre, info;
@@ -760,10 +780,12 @@ function bindSongForm(f) {
     if ((wikiUrl && !isHttps(wikiUrl)) || (videoUrl && !isHttps(videoUrl))) { alert('URLは https:// で始まるものを入力してください。'); return; }
     const level = Number($('#sLevel').value), tier = $('#sTier').value, tagEl = document.querySelector('input[name="sTag"]:checked');
     const subLevel = level === 10 && tier ? { tier, tag: tier === 'SS' ? null : tier === 'F' ? 'jiriki' : (tagEl ? tagEl.value : 'jiriki') } : null;
-    const shoko = nn($('#sShoko').value), maxCombo = nn($('#sCombo').value);
+    const br = brEditorRead(level); if (br.err) { alert(br.err); return; }
+    const shoko = nn($('#sShoko').value), maxCombo = br.branch ? brNotes(br, null) : nn($('#sCombo').value);
+    let sl = subLevel; if (br.branch && br.branch.sub && !sl) { const k = ['m', 'e', 'n'].find(x => br.branch.sub[x]); sl = br.branch.sub[k]; }
     if (shoko != null && shoko % 10 !== 0 && !confirm('初項は通常10点単位です。このまま保存しますか？')) return;
     const now = isoLocal();
-    await saveSongs([{ ...(ed || { id: f.newId || (f.newId = newSongId()), createdAt: now, deleted: false }), title, genre, ...info, course, level, subLevel, maxCombo, shoko, wikiUrl, videoUrl, updatedAt: now }]);
+    await saveSongs([{ ...(ed || { id: f.newId || (f.newId = newSongId()), createdAt: now, deleted: false }), title, genre, ...info, course, level, subLevel: sl, maxCombo, shoko, wikiUrl, videoUrl, branch: br.branch, updatedAt: now }]);
   };
   if ($('#sDel')) $('#sDel').onclick = async () => {
     const s = getSong(f.id);

@@ -50,7 +50,7 @@ function dimgStageHtml(I, type) {
     };
     return `<div class="dis t${i + 1}"><span class="disb"></span>
       <div class="dih"><span class="dino">${i + 1}曲目</span>${s ? cicon(s.course) : ''}<span class="dint">${esc(s ? s.title : isGaiden(d) ? '？？？' : '—')}</span>
-        <span class="dime"><span class="dist">★${s && s.level != null ? s.level : '—'}</span><span class="dinn">${s && s.maxCombo ? s.maxCombo + 'ノーツ' : ''}</span></span></div>
+        <span class="dime"><span class="dist">★${s && s.level != null ? s.level : '—'}</span><span class="dinn">${s && brOf(s) && !s._br ? notesText(s) + 'ノーツ' : s && s.maxCombo ? s.maxCombo + 'ノーツ' : ''}</span></span></div>
       <div class="dir">${box('good', '良')}${box('ok', '可')}${box('bad', '不可')}
         <div class="dib dibest"><span class="dil">ベスト<small>（プレイ ${plays.length.toLocaleString()}回）</small></span><b>${bs ? crownHtml(crownOf(bs, s)) + bs.score : '—'}</b><i></i></div></div>
     </div>`;

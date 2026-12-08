@@ -4,7 +4,10 @@
  */
 'use strict';
 
-const grSt = { g: {}, from: null, to: null, preset: 30, unit: 'day', lv: '', bm: 'miss', tip: null };
+const grSt = { g: {}, from: null, to: null, preset: 30, unit: 'day', lv: '', bm: 'miss', tip: null, br: {} };   // br：譜面ごとに表示する分岐 { 譜面ID: 'n'|'e'|'m'|'mix' }
+/** 譜面分岐のある譜面で、グラフに使う分岐（初期値は達人、なければいちばん多い譜面） */
+const grBrOf = id => { const s = getSong(id); if (!brOf(s)) return null; const l = brList(s);
+  if (!grSt.br[id] || !(l.includes(grSt.br[id]) || grSt.br[id] === 'mix')) grSt.br[id] = l.includes('m') ? 'm' : l[l.length - 1]; return grSt.br[id]; };
 const GR_PRESETS = [[7, '7日'], [30, '30日'], [90, '90日'], [365, '1年'], [0, '全期間']];
 const grDay = d => calDay(d);
 const grDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -31,6 +34,9 @@ function grNormalRecs(scope) {
   if (scope.kind === 'chart') {
     rs = rs.filter(r => r.songId === scope.id);
     if (danSt.incDan) rs = rs.concat(danVirtualRecs().filter(r => r.songId === scope.id));   // 段位内のプレイを含める設定に従う
+    // 譜面分岐：判定の合計から見分けた譜面ごとに分ける
+    const br = grBrOf(scope.id);
+    if (br) { const s = getSong(scope.id); rs = rs.filter(r => brDetect(s, r.good + r.ok + r.bad) === br); }
   }
   return rs;
 }
@@ -168,7 +174,7 @@ function grBest(scope, from, to) {
   }
   return { x: { type: 'time', from, to }, y: { min: 0, max: Math.max(5, ...vals), kind: 'log' }, series,
     legend: [['dot', GR_COL.normal, 'その日の最少（可＋不可）'], ['line', GR_COL.best, 'その日までの自己ベスト']],
-    note: s ? `${s.maxCombo ? `${s.maxCombo}ノーツ・` : ''}下に行くほど良い。0〜10付近を広げて表示しています` : '' };
+    note: s ? `${brOf(s) ? (grBrOf(s.id) === 'mix' ? '途中で譜面が変わったプレイ・' : `${BR_NAMES[grBrOf(s.id)]}譜面 ${s.branch[grBrOf(s.id)]}ノーツ・`) : s.maxCombo ? `${s.maxCombo}ノーツ・` : ''}下に行くほど良い。0〜10付近を広げて表示しています` : '' };
 }
 /** ② プレイ回数（日・週・月でまとめる） */
 function grCount(scope, from, to) {
@@ -265,7 +271,9 @@ function grHtml(scope) {
     + `<div class="seg grunit">${[['day', '日ごと'], ['week', '週ごと'], ['month', '月ごと']].map(([k, l]) => `<button data-gu="${k}" class="${grSt.unit === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (which === 'best') opts = `<div class="seg grunit">${[['miss', '可＋不可'], ['score', 'スコア']].map(([k, l]) => `<button data-gb="${k}" class="${grSt.bm === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (which === 'rate' && scope.kind === 'all') opts = `<label class="grlv">★の絞り込み <select id="grLv">${grLvOptions().map(([v, l]) => `<option value="${v}"${grSt.lv === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-  return `${sel}${range}${opts}<div id="grBody"></div>`;
+  const brSel = scope.kind === 'chart' && grBrOf(scope.id) ? (() => { const s = getSong(scope.id), cur = grBrOf(scope.id);
+    return `<div class="seg grunit grbr">${brList(s).concat('mix').map(k => `<button data-gbr="${k}" class="${cur === k ? 'on' : ''}">${BR_NAMES[k]}${k === 'mix' ? '' : '譜面'}</button>`).join('')}</div>`; })() : '';
+  return `${sel}${brSel}${range}${opts}<div id="grBody"></div>`;
 }
 function grFirstDay(scope) {
   const rs = grNormalRecs(scope).concat(grDanRecs(scope));
@@ -315,6 +323,7 @@ function grBind(scope) {
   document.querySelectorAll('[data-gp]').forEach(b => b.onclick = () => { grSetPreset(Number(b.dataset.gp), first()); render(); });
   document.querySelectorAll('[data-gu]').forEach(b => b.onclick = () => { grSt.unit = b.dataset.gu; render(); });
   document.querySelectorAll('[data-gb]').forEach(b => b.onclick = () => { grSt.bm = b.dataset.gb; render(); });
+  document.querySelectorAll('[data-gbr]').forEach(b => b.onclick = () => { grSt.br[scope.id] = b.dataset.gbr; render(); });
   const f = $('#grFrom'), t = $('#grTo');
   if (f) f.onchange = () => { if (f.value) { grSt.from = f.value; grSt.preset = null; render(); } };
   if (t) t.onchange = () => { if (t.value) { grSt.to = t.value; grSt.preset = null; render(); } };
@@ -324,7 +333,7 @@ function grBind(scope) {
 
 /* ---------- グラフの画像（保存・共有） ---------- */
 function grScopeName(scope) {
-  if (scope.kind === 'chart') { const s = getSong(scope.id); return s ? songName(s) : ''; }
+  if (scope.kind === 'chart') { const s = getSong(scope.id); const br = s && grBrOf(s.id); return s ? songName(s) + (br ? `（${BR_NAMES[br]}${br === 'mix' ? '' : '譜面'}）` : '') : ''; }
   if (scope.kind === 'dan') { const d = danById(scope.id); return d ? danFullName(d) : ''; }
   return 'すべての記録';
 }

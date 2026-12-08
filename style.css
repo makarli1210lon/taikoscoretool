@@ -721,9 +721,13 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .vtag.gend{--vc:var(--line);--vi:var(--muted)}
 .gfil{flex:1;margin:0;gap:4px}.gfil button{padding:6px 8px;font-size:13px}
 /* 復活合格：薄いエンブレムと「復活」 */
-.revp{position:relative;display:inline-flex;flex-direction:column;align-items:center;line-height:1}
-.revp .embw{opacity:.38;filter:grayscale(.2)}
-.revp small{position:absolute;bottom:-3px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:800;color:#1f8a68;background:var(--card);border-radius:4px;padding:0 3px;white-space:nowrap}
+.embpair{position:relative;display:inline-flex;flex-shrink:0}
+.embpair .embsub{position:absolute;right:-7px;bottom:-5px;line-height:0;background:var(--card);border-radius:50%;padding:1px;box-shadow:0 0 0 1px var(--line)}
+.embpair.lg .embsub{right:-10px;bottom:-8px}
+.embcells{display:inline-flex;gap:14px;align-items:flex-start}
+.embcell{display:inline-flex;flex-direction:column;align-items:center;gap:2px}
+.embcell small{font-size:11px;font-weight:800;color:var(--muted)}
+.embcell .embw.rev+small{color:#1f8a68}
 .grev{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding:6px 10px;background:var(--soft);border-radius:10px;font-size:13px}
 .grev .vtag{margin-left:0}
 /* 課題曲が不明（？？？）・仮登録 */
@@ -743,7 +747,27 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 /* v2.13.1：外伝のプレートは傾けない／難易度の目安をプレートの下に */
 .wood.gaiden,.diplate.wood.gaiden{transform:none}
 .diplate.wood.gaiden .dipe{transform:translateY(-50%)}
-.gplw{display:inline-flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0}
-.gguide{display:inline-flex;align-items:baseline;gap:3px;font-size:11px;font-weight:800;color:#1f6e53;white-space:nowrap;line-height:1.1}
-.gguide small{font-size:9px;font-weight:700;color:#fff;background:#2f8a69;border-radius:3px;padding:1px 3px}
-@media (prefers-color-scheme:dark){.gguide{color:#7fd3b0}}
+.gguide{display:inline-flex;align-items:center;gap:2px;font-size:11.5px;white-space:nowrap;line-height:1.2}
+.gguide small{font-size:10px;font-weight:700;color:#fff;background:#2f8a69;border-radius:3px;padding:0 2px;margin-right:1px}
+.gguide b{font-weight:900}.gguide .gsep{color:var(--muted);font-weight:700}
+.gk-kyu{color:#a86b00}.gk-low{color:#1f7280}.gk-high{color:#c0321a}.gk-silver{color:#46627e}.gk-gold{color:#9a7400}
+.gtop .gdhead{flex:1 1 auto}.gguide .gsep{margin:0 -2px}
+@media (prefers-color-scheme:dark){.gk-kyu{color:#ffcf75}.gk-low{color:#6fcbd9}.gk-high{color:#ff7a62}.gk-silver{color:#c4d4e4}.gk-gold{color:#f2c94c}}
+
+/* ===== v2.14：譜面分岐・削除曲 ===== */
+.brtag{display:inline-flex;align-items:center;justify-content:center;min-width:1.5em;height:1.5em;font-size:11px;font-weight:900;color:#fff;border-radius:4px;margin-right:4px;vertical-align:middle;line-height:1}
+.brtag.br-n{background:#7a8088}.brtag.br-e{background:#2f78c4}.brtag.br-m{background:#c8399a}.brtag.br-mix{background:#a08a3c}
+.brinfo{margin-top:2px}.brinfo small{color:var(--muted)}
+.drbr{font-size:11px;color:var(--muted);white-space:nowrap}
+.brbox{margin-top:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.brbox .brtype{margin:6px 0}
+.brrow{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}.brrow input[type=number]{width:96px}
+.brrow .brsub{display:inline-flex;gap:4px}.brrow .brsub.hidden{display:none}
+.dfbr{margin:4px 0 0 4.2em;font-size:12px}.dfbr select{font-size:12px;padding:2px 4px}
+.evbr{font-size:12px;padding:1px 2px;margin-left:4px}.evbrs{margin-top:6px;font-size:13px}
+/* 削除曲：ジャンルの色を抜き、曲名を灰色・取り消し線に */
+.rmsong{--gc:#a3a7ad !important}
+.rmsong .st,.rmsong strong,.rmsong .dt,.rmsong .nm,.pitem.rmsong>span:first-child{color:var(--muted);text-decoration:line-through 2px;text-decoration-color:rgba(120,124,130,.9)}
+.rmsong .gtag{background:#a3a7ad !important;color:#fff}
+.rmtag{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#7a8088;border-radius:4px;padding:0 5px;margin-left:4px;text-decoration:none}
+.bri{white-space:nowrap;margin-right:6px;display:inline-block}

@@ -20,7 +20,18 @@ function presetRanks(set) {
 /** プリセットの段位の色：その段位がある対象バージョンの色 */
 const presetVer = (set, r) => (set.versions || []).find(v => danTheme(v).ranks.includes(r)) || '';
 const adDanById = id => (D.dans || []).find(d => d.id === id) || null;
-const adCharts = d => [0, 1, 2].map(i => adGetSong((d.chartIds || [])[i]));
+/** 課題曲（譜面分岐を固定した枠は、その譜面のノーツ数にした写し。プレイヤー画面の danCharts と同じ） */
+const adCharts = d => [0, 1, 2].map(i => { const s = adGetSong((d.chartIds || [])[i]), br = d.brs && d.brs[i];
+  if (!s || !brOf(s)) return s;
+  return Object.assign({}, s, { maxCombo: br && s.branch[br] ? s.branch[br] : brNotes(s), _br: br && s.branch[br] ? br : null }); });
+/** 課題曲の枠の譜面分岐の固定（分岐のある曲だけ表示） */
+function brSlotHtml(f, i, locked) {
+  const s = adGetSong(f.chartIds[i]); if (!s || !brOf(s)) return '';
+  const cur = (f.brs || [])[i] || '';
+  if (locked) return `<div class="dfbr">譜面分岐：${cur ? BR_NAMES[cur] + '譜面に固定' : '固定しない'}</div>`;
+  return `<div class="dfbr">譜面分岐（${brList(s).map(k => BR_NAMES[k] + ' ' + s.branch[k]).join('・')}）：
+    <select data-dbr="${i}"><option value="">固定しない</option>${brList(s).map(k => `<option value="${k}"${cur === k ? ' selected' : ''}>${BR_NAMES[k]}譜面に固定</option>`).join('')}</select></div>`;
+}
 const chartLabel = s => `${s.title}［${cname(s)}］`;
 const newDanId = () => { let id; do { id = 'd_' + rand(10); } while ((D.dans || []).some(d => d.id === id)); return id; };
 /* ----- 条件プリセット（段位ごとの条件の種類・順序・値の「ひな形」。お題を作るときに最初から入力しておくだけで、変更は自由） ----- */
@@ -189,7 +200,7 @@ const gaidenLinkOptions = cur => adVersions().map(v => { const ds = adDans().fil
 function gaidenCopyLink(f) {
   const l = adDanById(f.linkId); if (!l) return;
   f.chartIds = [0, 1, 2].map(i => l.chartIds[i] || ''); f.pend = [null, null, null];
-  f.soulRed = l.soulRed; f.soulGold = l.soulGold; f.conds = clone(l.conds || []);
+  f.soulRed = l.soulRed; f.soulGold = l.soulGold; f.conds = clone(l.conds || []); f.brs = [0, 1, 2].map(i => (l.brs || [])[i] || null);
   if (!(f.guide || []).length && l.rank >= 0 && l.rank <= 18) f.guide = [l.rank];   // 目安が空なら復活元の段位を入れる
 }
 /** カツドンの復活：条件の値が復活元と同じか、ゆるいか（以上→同じか小さい、未満→同じか大きい） */
@@ -308,6 +319,7 @@ function viewDanFormAdmin() {
       <button type="button" class="pickbtn" data-pick="${i}">${s ? `${cicon(s.course)}<span class="nm">${esc(s.title)}</span><span class="muted">${esc(cname(s))}・★${s.level}・${dn(s.maxCombo)}</span>`
         : '<span class="muted">🔍 曲を検索して選ぶ</span>'}</button>
       ${s ? `<button type="button" class="btn sub small" data-unpick="${i}" aria-label="${i + 1}曲目を外す">×</button>` : ''}</div>
+      ${brSlotHtml(f, i)}
       <div class="muted" id="dfc${i}" style="margin:2px 0 0 4.2em;font-size:12px"></div>`; }).join('')}`}
     ${lockC ? `<h3>合格条件</h3><div class="muted">復活元（${esc(link.version + ' ' + link.name)}）と同じ条件です。下の「プレイヤー画面での見え方」で確認できます。</div>` : `
     ${katsu ? `<div class="hint" style="margin-top:8px">カツドンの段位の復活です。条件は復活元と同じか、ゆるい値（「以上」は同じか小さく、「未満」は同じか大きく）にできます。</div>` : ''}
@@ -406,8 +418,9 @@ function viewDanFormAdmin() {
   const move = (i, j) => { sync(); touch(); const c = f.conds; [c[i], c[j]] = [c[j], c[i]]; viewDanFormAdmin(); };
   document.querySelectorAll('[data-cup]').forEach(b => b.onclick = () => move(+b.dataset.cup, +b.dataset.cup - 1));
   document.querySelectorAll('[data-cdown]').forEach(b => b.onclick = () => move(+b.dataset.cdown, +b.dataset.cdown + 1));
-  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { sync(); pickChart(f.chartIds[+b.dataset.pick], id => { f.chartIds[+b.dataset.pick] = id; if (f.pend) f.pend[+b.dataset.pick] = null; viewDanFormAdmin(); }, D.songs, { empty: '先に「楽曲」タブで譜面を登録してください。' }); });
-  document.querySelectorAll('[data-unpick]').forEach(b => b.onclick = () => { sync(); f.chartIds[+b.dataset.unpick] = ''; if (f.pend) f.pend[+b.dataset.unpick] = null; viewDanFormAdmin(); });
+  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { sync(); pickChart(f.chartIds[+b.dataset.pick], id => { f.chartIds[+b.dataset.pick] = id; if (f.pend) f.pend[+b.dataset.pick] = null; if (f.brs) f.brs[+b.dataset.pick] = null; viewDanFormAdmin(); }, D.songs, { empty: '先に「楽曲」タブで譜面を登録してください。' }); });
+  document.querySelectorAll('[data-unpick]').forEach(b => b.onclick = () => { sync(); f.chartIds[+b.dataset.unpick] = ''; if (f.pend) f.pend[+b.dataset.unpick] = null; if (f.brs) f.brs[+b.dataset.unpick] = null; viewDanFormAdmin(); });
+  document.querySelectorAll('[data-dbr]').forEach(el => el.onchange = () => { f.brs = f.brs || [null, null, null]; f.brs[+el.dataset.dbr] = el.value || null; sync(); });
   if (isG) bindGaidenForm(f, sync);
   if ($('#dfAddCond')) $('#dfAddCond').onclick = () => { sync(); touch(); f.conds.push({ type: 'ok', scope: 'total', op: 'lt', red: null, gold: null }); viewDanFormAdmin(); };
   bindUrlFields($('#danBody'));
@@ -433,11 +446,12 @@ function gaidenFormTop(f, link, katsu) {
   const qrSrc = f.qrNew && f.qrNew !== 'del' ? `data:${f.qrNew.mime};base64,${f.qrNew.b64}` : null;
   const qrHas = f.qrNew === 'del' ? false : !!(qrSrc || f.qrId);
   const songRow = i => { const s = adGetSong(f.chartIds[i]), pd = f.pend && f.pend[i];
-    if (link) return `<div class="pickrow"><b class="no">${i + 1}曲目</b><span class="pickbtn" style="cursor:default">${s ? `${cicon(s.course)}<span class="nm">${esc(s.title)}</span><span class="muted">${esc(cname(s))}・★${s.level}・${dn(s.maxCombo)}</span>` : '<span class="ng-t">復活元の課題曲が見つかりません</span>'}</span></div>`;
+    if (link) return `<div class="pickrow"><b class="no">${i + 1}曲目</b><span class="pickbtn" style="cursor:default">${s ? `${cicon(s.course)}<span class="nm">${esc(s.title)}</span><span class="muted">${esc(cname(s))}・★${s.level}・${dn(s.maxCombo)}</span>` : '<span class="ng-t">復活元の課題曲が見つかりません</span>'}</span></div>${brSlotHtml(f, i, true)}`;
     return `<div class="pickrow"><b class="no">${i + 1}曲目</b>
       <button type="button" class="pickbtn" data-pick="${i}">${s ? `${cicon(s.course)}<span class="nm">${esc(s.title)}</span><span class="muted">${esc(cname(s))}・★${s.level}・${dn(s.maxCombo)}</span>`
         : '<b>？？？</b><span class="muted">不明（曲が分かったら選ぶ）</span>'}</button>
       ${s ? `<button type="button" class="btn sub small" data-unpick="${i}" aria-label="${i + 1}曲目を不明に戻す" title="不明（？？？）に戻す">×</button>` : ''}</div>
+      ${brSlotHtml(f, i)}
       ${pd ? `<div class="hint" style="margin:4px 0 0 4.2em">プレイヤーの仮登録：${esc(pname(pd.by))}（${esc(fmtDay(pd.at))}）
         <button type="button" class="btn small" data-gok="${i}" style="margin-left:6px">この曲で確定</button></div>` : ''}
       <div class="muted" id="dfc${i}" style="margin:2px 0 0 4.2em;font-size:12px"></div>`; };
@@ -490,7 +504,7 @@ async function saveGaiden(del) {
     if (f.gtype === 'revival' && !link) { alert('復活元の段位を選んでください。'); return; }
     if (f.start && f.end && f.end < f.start) { alert('開催期間の終了日が開始日より前になっています。'); return; }
     if (link) {
-      f.chartIds = [0, 1, 2].map(i => link.chartIds[i] || ''); f.pend = [null, null, null];
+      f.chartIds = [0, 1, 2].map(i => link.chartIds[i] || ''); f.pend = [null, null, null]; f.brs = [0, 1, 2].map(i => (link.brs || [])[i] || null);
       if (danThemeKey(link.version) !== 'katsudon') { f.soulRed = link.soulRed; f.soulGold = link.soulGold; f.conds = clone(link.conds || []); }
       else { const bad = gaidenLooser(f, link); if (bad) { alert(`カツドンの復活は、条件を復活元と同じかゆるい値にしてください（${bad}）。\nそれ以外の条件にするときは「特別」で登録してください。`); return; } }
     }
@@ -502,7 +516,7 @@ async function saveGaiden(del) {
     gold: c.scope === 'per' ? (Array.isArray(c.gold) ? c.gold.map((v, j) => v ?? c.red[j]) : c.red) : (c.gold ?? c.red) }));
   try {
     const res = await api('adminSaveDan', { adminKey, dan: { kind: 'gaiden', id: f.id, title: f.title, gtype: f.gtype, linkId: link ? link.id : null,
-      start: f.start, end: f.end, guide: f.guide || [], chartIds: f.chartIds.map(x => x || null), pend: f.pend,
+      start: f.start, end: f.end, guide: f.guide || [], chartIds: f.chartIds.map(x => x || null), pend: f.pend, brs: f.brs || [],
       soulRed: f.soulRed, soulGold: f.soulGold ?? f.soulRed, conds, videoUrl: f.videoUrl, note: f.note, deleted: !!del } });
     let dan = res.dan;
     if (!del && f.qrNew) {
@@ -527,7 +541,7 @@ async function saveDanDef(del) {
   const conds = f.conds.map(c => ({ type: c.type, scope: c.scope, op: c.op, red: c.red,
     gold: c.scope === 'per' ? (Array.isArray(c.gold) ? c.gold.map((v, j) => v ?? c.red[j]) : c.red) : (c.gold ?? c.red) }));
   try {
-    const res = await api('adminSaveDan', { adminKey, dan: { id: f.id, version: f.version, rank: f.rank, chartIds: f.chartIds,
+    const res = await api('adminSaveDan', { adminKey, dan: { id: f.id, version: f.version, rank: f.rank, chartIds: f.chartIds, brs: f.brs || [],
       soulRed: f.soulRed, soulGold: f.soulGold ?? f.soulRed, conds, videoUrl: f.videoUrl, note: f.note, deleted: !!del } });
     const i = D.dans.findIndex(d => d.id === res.dan.id);
     if (i >= 0) D.dans[i] = res.dan; else D.dans.push(res.dan);

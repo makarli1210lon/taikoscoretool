@@ -19,7 +19,12 @@ const danVerLabel = d => isGaiden(d) ? d.title : d.version;
 const danFullName = d => !d ? '' : isGaiden(d) ? `外伝「${d.title}」` : `${d.version || ''}${d.name}`;
 /** 外伝の難易度の目安（例：五段／十段〜玄人）。指定がなければ空 */
 const danGuideText = d => { const g = (isGaiden(d) && d.guide) || []; return !g.length ? '' : g.length === 1 || g[0] === g[1] ? danName(g[0]) : `${danName(g[0])}〜${danName(g[1])}`; };
-const danGuideHtml = d => { const t = danGuideText(d); return t ? `<span class="gguide"><small>目安</small>${esc(t)}</span>` : ''; };
+/** 目安の表示：段位名は、ニジイロの段位カラーを濃くした文字色（ダークモードでは明るくした色） */
+const danGuideHtml = d => { const g = (isGaiden(d) && d.guide) || []; if (!g.length) return '';
+  const one = r => `<b class="gk-${DAN_THEMES.nijiiro.color(r)}">${danName(r)}</b>`;
+  return `<span class="gguide"><small>目安</small>${g.length === 1 || g[0] === g[1] ? one(g[0]) : one(g[0]) + '<span class="gsep">〜</span>' + one(g[1])}</span>`; };
+/** 目安の並べ替え用の値 [下限, 上限]（指定なしは null） */
+const danGuideKey = d => { const g = (isGaiden(d) && d.guide) || []; return g.length ? [g[0], g[g.length - 1]] : null; };
 const danTypeStyle = t => { const c = GAIDEN_TYPE_COLOR[t] || GAIDEN_TYPE_COLOR.special; return `--vc:${c};--vi:#fff`; };
 /** 外伝の開催状況：'soon' 開始前／'live' 開催中／'ended' 終了 */
 const gaidenState = d => { const t = danToday(); return d.start && d.start > t ? 'soon' : d.end && d.end < t ? 'ended' : 'live'; };
@@ -102,7 +107,8 @@ const dn = v => v == null ? '—' : String(v);
 function danTrackCombo(t, chart) {
   if (!t) return null;
   if (t.combo != null) return t.combo;
-  return t.bad === 0 && chart && chart.maxCombo ? chart.maxCombo : null;
+  // 不可0なら最後まで途切れずにつながっている：良＋可がそのままコンボ数（譜面分岐があっても正しい）
+  return t.bad === 0 && t.good != null && t.ok != null ? t.good + t.ok : null;
 }
 function danTrackVal(t, type, chart) {
   if (!t) return null;
@@ -147,7 +153,7 @@ function danEval(dan, rec, charts) {
       let total = null;
       if (c.type === 'combo') {
         if (rec.combo != null) total = rec.combo;
-        else if (done && tracks.every(t => t.bad === 0) && charts.every(ch => ch && ch.maxCombo)) total = charts.reduce((a, ch) => a + ch.maxCombo, 0);
+        else if (done && tracks.every(t => t.bad === 0)) total = tracks.reduce((a, t) => a + t.good + t.ok, 0);
       } else {
         const vs = tracks.slice(0, played).map((t, i) => danTrackVal(t, c.type, charts[i]));
         total = vs.length && vs.every(v => v != null) ? vs.reduce((a, v) => a + v, 0) : null;
@@ -216,14 +222,16 @@ const DAN_RING = {
   silver: [['0', '#6c747b'], ['.35', '#c9cfd4'], ['.5', '#f4f6f7'], ['.68', '#9aa2a9'], ['1', '#5f676e']],
   gold: [['0', '#8a5f00'], ['.3', '#d9a521'], ['.5', '#ffe58a'], ['.7', '#c08a10'], ['1', '#7a5200']] };
 const danEmbCache = new Map();
-function danEmblemSvg(res, frame, px) {
-  const key = res + frame + px;
+/** rev：復活合格（文字の縁取りと皿のふちを翠色にする） */
+function danEmblemSvg(res, frame, px, rev) {
+  const key = res + frame + px + (rev ? 'r' : '');
+  const ink = rev ? '#0f7a58' : '#111';
   if (danEmbCache.has(key)) return danEmbCache.get(key);
-  const id = 'demb-' + key, seed = { silver: 11, gold: 23, rainbow: 37 }[frame] || 11;
+  const id = 'demb-' + key.replace(/\./g, '_'), seed = { silver: 11, gold: 23, rainbow: 37 }[frame] || 11;
   const stops = st => st.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('');
   const fill = res === 'gold' ? `url(#${id}t)` : '#ff0000';
   const S = 0.054, ch = (c, x, y) => `<g transform="translate(${(x - 500 * S).toFixed(2)} ${(y + 380 * S).toFixed(2)}) scale(${S} ${-S})">
-    <path d="${DAN_GLYPH[c]}" fill="none" stroke="#111" stroke-width="150" stroke-linejoin="round"/>
+    <path d="${DAN_GLYPH[c]}" fill="none" stroke="${ink}" stroke-width="150" stroke-linejoin="round"/>
     <path d="${DAN_GLYPH[c]}" fill="${fill}" stroke="${fill}" stroke-width="34" stroke-linejoin="round"/></g>`;
   const b = danBrush(50, 50, 40, 13, seed);
   let ring;
@@ -231,14 +239,14 @@ function danEmblemSvg(res, frame, px) {
     // 虹枠：描き始め（赤）から払い（紫）へ、筆の流れに沿って色を進める
     const n = b.out.length - 1; let seg = '';
     for (let i = 0; i < n; i++) { const j = Math.min(n, i + 2); seg += `<path d="M${b.f(b.out[i])}L${b.f(b.out[j])}L${b.f(b.inn[j])}L${b.f(b.inn[i])}Z" fill="hsl(${Math.round(i / n * 285)} 92% 54%)"/>`; }
-    ring = `<path d="${b.d}" fill="#fff" stroke="#111" stroke-width="5" stroke-linejoin="round"/>${seg}<path d="${b.d}" fill="url(#${id}s)" opacity=".35"/>`;
-  } else ring = `<path d="${b.d}" fill="url(#${id}r)" stroke="#111" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>`;
+    ring = `<path d="${b.d}" fill="#fff" stroke="${rev ? '#18a47a' : '#111'}" stroke-width="${rev ? 9 : 5}" stroke-linejoin="round"/>${seg}<path d="${b.d}" fill="url(#${id}s)" opacity=".35"/>`;
+  } else ring = `<path d="${b.d}" fill="url(#${id}r)" stroke="${rev ? '#18a47a' : '#111'}" stroke-width="${rev ? 9 : 5}" stroke-linejoin="round" paint-order="stroke"/>`;
   const svg = `<svg class="embsvg" viewBox="-5 -5 110 110" width="${px}" height="${px}" role="img" aria-label="${danLabel(res, frame)}">
     <defs><linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1">${stops(DAN_RING[frame] || DAN_RING.silver)}</linearGradient>
       <linearGradient id="${id}t" x1="0" y1="0" x2="0.35" y2="1">${stops([['0', '#fff6c4'], ['.42', '#f7c831'], ['.55', '#c88a00'], ['.8', '#f1b81f'], ['1', '#ffe78f']])}</linearGradient>
       <linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient>
       <radialGradient id="${id}p" cx=".45" cy=".4" r=".6"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#efe5d3"/></radialGradient></defs>
-    <circle cx="50" cy="50" r="38" fill="url(#${id}p)"/><circle cx="50" cy="50" r="30" fill="none" stroke="#dccfb8" stroke-width="1"/>
+    <circle cx="50" cy="50" r="38" fill="url(#${id}p)"/><circle cx="50" cy="50" r="30" fill="none" stroke="${rev ? '#7cc8ac' : '#dccfb8'}" stroke-width="${rev ? 1.6 : 1}"/>
     ${ring}${danKasure(50, 50, 40, 13, seed)}${ch('合', 35, 35)}${ch('格', 65, 66)}</svg>`;
   danEmbCache.set(key, svg);
   return svg;
@@ -258,11 +266,23 @@ function danFailSvg(px) {
   return svg;
 }
 /** 結果の表示：合格・金合格・不合格はアイコン。未挑戦は何も出さない（場所だけ空けて並びをそろえる） */
-function danEmblem(res, frame, lg) {
-  const px = lg ? 80 : 40;
+function danEmblem(res, frame, lg, rev, pxOver) {
+  const px = pxOver || (lg ? 80 : 40);
   if (!res) return `<span class="embw empty" style="width:${px}px;height:${px}px" aria-hidden="true"></span>`;
   if (res === 'fail') return `<span class="embw fail${lg ? ' lg' : ''}" title="不合格">${danFailSvg(px)}</span>`;
-  return `<span class="embw${lg ? ' lg' : ''}" title="${danLabel(res, frame)}">${danEmblemSvg(res, frame, lg ? 80 : 40)}</span>`;
+  return `<span class="embw${lg ? ' lg' : ''}${rev ? ' rev' : ''}" title="${rev ? '復活' : ''}${danLabel(res, frame)}">${danEmblemSvg(res, frame, px, rev)}</span>`;
+}
+/**
+ * 本編の段位の結果表示（v2.13.4）：当時の記録と、復活した外伝での合格（翠色）
+ *  復活の方が良い → 復活を大きく、当時の合格を右下に小さく ／ それ以外 → 当時の記録だけ
+ *  own：当時のいちばん良い記録、rp：{ d, b } 復活合格
+ */
+function danEmblemPair(own, rp, lg) {
+  const ownPass = own && own.result !== 'fail';
+  if (rp && (!ownPass || danPrio(rp.b.result, rp.b.frame) > danPrio(own.result, own.frame)))
+    return `<span class="embpair${lg ? ' lg' : ''}">${danEmblem(rp.b.result, rp.b.frame, lg, true)}${ownPass
+      ? `<span class="embsub" title="当時：${danLabel(own.result, own.frame)}">${danEmblem(own.result, own.frame, false, false, lg ? 36 : 20)}</span>` : ''}</span>`;
+  return danEmblem(own && own.result, own && own.frame, lg);
 }
 /* ---------- 魂ゲージ（赤＝必要な量、黄＝残り、四角＝条件の位置。100%は全体を赤にして「魂」を光らせる） ---------- */
 function danGauge(v) {
@@ -274,15 +294,17 @@ function danGauge(v) {
 /** お題の開いた欄（課題曲・合格条件）。mode は 'red' か 'gold' */
 function danBodyHtml(dan, charts, mode, opts) {
   opts = opts || {};
-  const notes = charts.every(c => c && c.maxCombo) ? charts.reduce((a, c) => a + c.maxCombo, 0) : null;
+  // 譜面分岐が固定されていない曲は、ノーツ数が範囲になる
+  const rng = charts.map(c => c && (c._br || !brOf(c)) ? [c.maxCombo, c.maxCombo] : c && notesRange(c));
+  const notes = rng.every(r => r && r[0]) ? (lo => { const hi = rng.reduce((a, r) => a + r[1], 0); return lo === hi ? dn(lo) : `${dn(lo)}〜${dn(hi)}`; })(rng.reduce((a, r) => a + r[0], 0)) : null;
   const soul = mode === 'gold' && dan.soulGold != null ? dan.soulGold : dan.soulRed;
   const val = (c, lv) => c[lv] != null ? c[lv] : c.red;
   return `<div class="dbody2${mode === 'gold' ? ' gmode' : ''}">${opts.noTracks ? '' : `
-    <div class="dsec"><h3>課題曲</h3><span class="dsub">ノーツ数 <b>${dn(notes)}</b></span></div>
+    <div class="dsec"><h3>課題曲</h3><span class="dsub">ノーツ数 <b>${notes == null ? dn(null) : notes}</b></span></div>
     <div class="dtracks">${charts.map((s, i) => `<div class="dtr t${i + 1}"${s && opts.chartLink ? ` data-chart="${esc(s.id)}"` : ''}><div class="dl"><div class="tno">${i + 1}曲目</div>
       <div class="tt">${s ? cicon(s.course) + `<span>${esc(s.title)}</span>` + (dan.pend && dan.pend[i] ? '<span class="pendtag" title="プレイヤーが登録した曲（管理者の確認待ち）">仮</span>' : '')
         : isGaiden(dan) ? '<span class="unk">？？？</span>' : '<span class="muted">（楽曲が見つかりません）</span>'}</div></div>
-      <div class="dr"><div>${s ? '★' + s.level : ''}</div><div>${s ? dn(s.maxCombo) : ''}</div></div></div>`).join('')}</div>`}
+      <div class="dr"><div>${s ? '★' + s.level : ''}</div><div>${!s ? '' : brOf(s) && !s._br ? notesText(s) : dn(s.maxCombo)}</div>${s && brOf(s) ? `<div class="drbr">${s._br ? `<span class="brtag br-${s._br}">${BR_SHORT[s._br]}</span>${BR_NAMES[s._br]}固定` : '分岐あり'}</div>` : ''}</div></div>`).join('')}</div>`}
     <div class="dsec"><h3>合格条件</h3><div class="seg2" role="group"><button type="button" data-dmode="red" class="${mode === 'red' ? 'on red' : ''}">赤合格</button><button type="button" data-dmode="gold" class="${mode === 'gold' ? 'on gold' : ''}">金合格</button></div></div>
     <div class="dconds">
       ${soul != null ? `<div class="dq soul"><div class="dk">魂ゲージ</div><div class="dv"><b>${soul}%</b><small>以上</small></div>${danGauge(soul)}</div>` : ''}
