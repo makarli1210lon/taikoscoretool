@@ -522,7 +522,17 @@ function refreshChrome() {
 function render() {
   refreshChrome();
   document.querySelector('main').classList.remove('wide'); // 段位ページ・挑戦の詳細だけ、PCで横に広げる（条件ゲージの3つ並び）
-  ({ input: viewInput, history: viewHistory, dan: viewDan, songs: viewSongs, mydata: viewMyData })[state.view]();
+  try { ({ input: viewInput, history: viewHistory, dan: viewDan, songs: viewSongs, mydata: viewMyData })[state.view](); }
+  catch (e) {   // 表示中のエラーは画面に出す（不具合の報告用。画面がそのまま固まって見えるのを防ぐ）
+    console.error(e);
+    const st = String((e && e.stack) || '').split('\n').slice(0, 4).join('\n');
+    $('#view').insertAdjacentHTML('afterbegin', `<div class="card" style="border:2px solid var(--warn)"><h2>表示中にエラーが起きました</h2>
+      <div class="muted">この画面のスクリーンショットを管理者に送ってください。</div>
+      <pre style="white-space:pre-wrap;font-size:11px;margin:8px 0 0">${esc(String(e && e.message || e))}\n${esc(st)}\n画面：${esc(state.view)}${state.detail ? '・楽曲：' + esc(state.detail) : ''}</pre>
+      <button class="btn sub small" id="errBack">一覧に戻る</button></div>`);
+    const b = document.getElementById('errBack'); if (b) b.onclick = () => { state.detail = null; state.songForm = null; render(); };
+    window.scrollTo(0, 0);
+  }
 }
 
 /* ===================== 入力画面 ===================== */
