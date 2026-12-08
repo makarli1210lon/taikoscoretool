@@ -304,7 +304,7 @@ function danBodyHtml(dan, charts, mode, opts) {
     <div class="dtracks">${charts.map((s, i) => `<div class="dtr t${i + 1}"${s && opts.chartLink ? ` data-chart="${esc(s.id)}"` : ''}><div class="dl"><div class="tno">${i + 1}曲目</div>
       <div class="tt">${s ? cicon(s.course) + `<span>${esc(s.title)}</span>` + (dan.pend && dan.pend[i] ? '<span class="pendtag" title="プレイヤーが登録した曲（管理者の確認待ち）">仮</span>' : '')
         : isGaiden(dan) ? '<span class="unk">？？？</span>' : '<span class="muted">（楽曲が見つかりません）</span>'}</div></div>
-      <div class="dr"><div>${s ? '★' + s.level : ''}</div><div>${!s ? '' : brOf(s) && !s._br ? notesText(s) : dn(s.maxCombo)}</div>${s && brOf(s) ? `<div class="drbr">${s._br ? `<span class="brtag br-${s._br}">${BR_SHORT[s._br]}</span>${BR_NAMES[s._br]}固定` : '分岐あり'}</div>` : ''}</div></div>`).join('')}</div>`}
+      <div class="dr"><div>${s ? '★' + s.level : ''}</div><div>${!s ? '' : brOf(s) && !s._br ? notesText(s) : dn(s.maxCombo)}</div>${s && brOf(s) ? `<div class="drbr">${s._br ? `<span class="brtag br-${s._br}">${BR_SHORT[s._br]}</span>${BR_NAMES[s._br]}固定` : `<i class="brmk inl">${BR_ICON}</i>分岐あり`}</div>` : ''}</div></div>`).join('')}</div>`}
     <div class="dsec"><h3>合格条件</h3><div class="seg2" role="group"><button type="button" data-dmode="red" class="${mode === 'red' ? 'on red' : ''}">赤合格</button><button type="button" data-dmode="gold" class="${mode === 'gold' ? 'on gold' : ''}">金合格</button></div></div>
     <div class="dconds">
       ${soul != null ? `<div class="dq soul"><div class="dk">魂ゲージ</div><div class="dv"><b>${soul}%</b><small>以上</small></div>${danGauge(soul)}</div>` : ''}

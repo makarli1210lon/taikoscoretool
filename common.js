@@ -88,7 +88,7 @@ const lvLabel = s => `★${s.level}` + (s.subLevel ? ' ' + subLabel(s) : '');
  *  最後まで演奏すれば 良＋可＋不可 は通った譜面のノーツ数と一致するので、合計から通った譜面を見分ける */
 const BR_KEYS = ['n', 'e', 'm'];
 const BR_NAMES = { n: '普通', e: '玄人', m: '達人', mix: '混在' };
-const BR_SHORT = { n: '普', e: '玄', m: '達', mix: '混' };
+const BR_SHORT = { n: '普', e: '玄', m: '達', mix: '分岐' };
 const brOf = s => s && s.branch && BR_KEYS.filter(k => s.branch[k]).length >= 2 ? s.branch : null;
 const brList = s => { const b = brOf(s); return b ? BR_KEYS.filter(k => b[k]) : []; };
 /** 受け取った分岐データを整える（存在する譜面が2つ未満なら分岐なし） */
@@ -123,8 +123,15 @@ const brNotes = (s, br) => { const b = brOf(s); return b ? (br && b[br]) || Math
 const brSubLabel = (s, k) => { const x = s && s.branch && s.branch.sub && s.branch.sub[k]; return x ? subLabel({ subLevel: x }) : ''; };
 /** ノーツ数の表示（分岐あり：「781〜1074」） */
 const notesText = s => { const r = notesRange(s); return !r ? '' : r[0] === r[1] ? String(r[0]) : `${r[0]}〜${r[1]}`; };
-/** 通った譜面の小さな印 */
-const brTag = (s, total) => { const k = brDetect(s, total); return k && k !== 'out' ? `<span class="brtag br-${k}" title="${BR_NAMES[k]}譜面${k === 'mix' ? '（途中で譜面が変わった）' : ''}">${BR_SHORT[k]}</span>` : ''; };
+/** 譜面分岐のマーク（二股の矢印） */
+const BR_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><g transform="rotate(90 8 8)"><path d="M8 15V9.2M8 9.2L4 5.2M8 9.2l4-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M1.8 2h5.1L1.8 7.1zM14.2 2H9.1l5.1 5.1z" fill="currentColor"/></g></svg>';
+/** 開催中の大会の対象のマーク（トロフィー） */
+const EV_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 1.6h7.6v3.8a3.8 3.8 0 0 1-7.6 0z" fill="currentColor"/><path d="M4.2 3H2.2v1.1a2.6 2.6 0 0 0 2.4 2.6M11.8 3h2v1.1a2.6 2.6 0 0 1-2.4 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M7 9h2v2.6H7zM4.6 12.2h6.8v2.2H4.6z" fill="currentColor"/></svg>';
+const evBadge = (cls, title) => `<i class="evmk${cls ? ' ' + cls : ''}" title="${title || '開催中の大会の対象'}">${EV_ICON}</i>`;
+/** 譜面分岐のある難易度に付けるバッジ */
+const brMark = s => brOf(s) ? `<i class="brmk" title="譜面分岐あり（${brList(s).map(k => BR_NAMES[k]).join('・')}）">${BR_ICON}</i>` : '';
+/** 通った譜面の小さな印（途中で譜面が変わったプレイは分岐マーク） */
+const brTag = (s, total) => { const k = brDetect(s, total); return k && k !== 'out' ? `<span class="brtag br-${k}" title="${BR_NAMES[k]}譜面${k === 'mix' ? '（途中で譜面が変わった）' : ''}">${k === 'mix' ? BR_ICON : BR_SHORT[k]}</span>` : ''; };
 /** 判定の合計がノーツ数と合うか：{ ok, html }（入力画面の表示用） */
 function notesCheck(s, sum, br) {
   const r = notesRange(s); if (!r) return { ok: true, html: '' };
@@ -264,15 +271,15 @@ function courseButtons(g, sel, mode, opts) {
   });
   const courses = (mode === 'list' || has.has('ura')) ? COURSE_ORDER : COURSE_ORDER.slice(0, 4);
   const isOn = id => sel instanceof Set ? sel.has(id) : id === sel;
-  const evMark = s => opts.eventIds && opts.eventIds.has(s.id) ? '<i class="ev" title="開催中の大会の対象">🏆</i>' : '';
+  const evMark = s => opts.eventIds && opts.eventIds.has(s.id) ? evBadge() : '';
   return `<div class="courses${mode === 'list' ? ' compact' : ''}" style="--n:${courses.length}">` + courses.map(c => {
     const s = has.get(c);
     if (mode === 'list') {
       if (!s) return `<button type="button" class="cbtn add cc-${c}" data-add="${c}" title="${COURSES[c]}を追加"><b>＋</b></button>`;
-      return `<button type="button" class="cbtn cc-${c}" data-id="${esc(s.id)}" title="${esc(cname(s))}">${evMark(s)}<b>★${s.level}</b>${s.level === 10 && s.subLevel ? `<small>${esc(subLabel(s))}</small>` : ''}</button>`;
+      return `<button type="button" class="cbtn cc-${c}" data-id="${esc(s.id)}" title="${esc(cname(s))}${brOf(s) ? '・譜面分岐あり' : ''}">${evMark(s)}${brMark(s)}<b>★${s.level}</b>${s.level === 10 && s.subLevel ? `<small>${esc(subLabel(s))}</small>` : ''}</button>`;
     }
     if (!s) return `<button type="button" class="cbtn cc-${c}" disabled><span>${COURSE_SHORT[c]}</span><small>未登録</small><small>&nbsp;</small></button>`;
-    return `<button type="button" class="cbtn cc-${c}${isOn(s.id) ? ' on' : ''}" data-id="${esc(s.id)}">${evMark(s)}
+    return `<button type="button" class="cbtn cc-${c}${isOn(s.id) ? ' on' : ''}" data-id="${esc(s.id)}">${evMark(s)}${brMark(s)}
       <span>${esc(cshort(s))}</span><small>${esc(lvShort(s))}</small><small>${s.maxCombo ?? '---'}コンボ</small></button>`;
   }).join('') + `</div>`;
 }
