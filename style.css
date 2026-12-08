@@ -770,7 +770,7 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .rmsong .st,.rmsong strong,.rmsong .dt,.rmsong .nm,.pitem.rmsong>span:first-child{color:var(--muted);text-decoration:line-through 2px;text-decoration-color:rgba(120,124,130,.9)}
 .rmsong .gtag{background:#a3a7ad !important;color:#fff}
 .rmtag{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#7a8088;border-radius:4px;padding:0 5px;margin-left:4px;text-decoration:none}
-.bri{white-space:nowrap;margin-right:6px;display:inline-block}
+.bri{white-space:nowrap;display:block;margin-top:2px}
 /* 譜面分岐マーク（難易度ボタンの右上・途中で譜面が変わったプレイの印） */
 .brmk{position:absolute;top:-8px;right:-6px;width:16px;height:16px;display:flex;align-items:center;justify-content:center;background:#a0762a;color:#fff;border-radius:4px;font-style:normal;line-height:0;box-shadow:0 0 0 1.5px var(--card);z-index:1}
 .brmk svg{width:11px;height:11px}
@@ -782,3 +782,14 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .evmk{position:absolute;top:-8px;right:-6px;width:16px;height:16px;display:flex;align-items:center;justify-content:center;background:#a0762a;color:#fff;border-radius:4px;font-style:normal;line-height:0;box-shadow:0 0 0 1.5px var(--card);z-index:1}
 .evmk svg{width:11px;height:11px}
 .evmk.inl{position:static;display:inline-flex;vertical-align:middle;margin:0 4px;box-shadow:none}
+/* 譜面ごとに記録を分ける分岐曲：全体の下の小さな譜面別の記録 */
+.brsmall{margin:2px 0 4px 26px;display:flex;flex-direction:column;gap:1px}
+.brs{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.brs .bn{min-width:6.5em;white-space:nowrap}.brs .bn small{margin-left:4px;font-size:10px}
+.brs .crown{width:22px;height:15px;vertical-align:-2px}
+.brs .bs{font-weight:700;color:var(--text)}
+.crow .brsmall{margin-left:4px}
+.dt .brtag{margin-left:5px}
+.brsplitw.hidden{display:none}
+.brs{white-space:nowrap}.brs .bs{white-space:nowrap}
+.crow .brinfo,.crow .brsmall{white-space:nowrap}

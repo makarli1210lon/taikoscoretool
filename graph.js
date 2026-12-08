@@ -6,7 +6,8 @@
 
 const grSt = { g: {}, from: null, to: null, preset: 30, unit: 'day', lv: '', bm: 'miss', tip: null, br: {} };   // br：譜面ごとに表示する分岐 { 譜面ID: 'n'|'e'|'m'|'mix' }
 /** 譜面分岐のある譜面で、グラフに使う分岐（初期値は達人、なければいちばん多い譜面） */
-const grBrOf = id => { const s = getSong(id); if (!brOf(s)) return null; const l = brList(s);
+const grBrOf = id => { const s = getSong(id); if (!brOf(s)) return null; const l = brUnique(s);
+  if (!l.length) return null;   // すべての譜面のコンボ数が同じ：譜面は判別できないので、分けずに1つのグラフにする
   if (!grSt.br[id] || !(l.includes(grSt.br[id]) || grSt.br[id] === 'mix')) grSt.br[id] = l.includes('m') ? 'm' : l[l.length - 1]; return grSt.br[id]; };
 const GR_PRESETS = [[7, '7日'], [30, '30日'], [90, '90日'], [365, '1年'], [0, '全期間']];
 const grDay = d => calDay(d);
@@ -174,7 +175,7 @@ function grBest(scope, from, to) {
   }
   return { x: { type: 'time', from, to }, y: { min: 0, max: Math.max(5, ...vals), kind: 'log' }, series,
     legend: [['dot', GR_COL.normal, 'その日の最少（可＋不可）'], ['line', GR_COL.best, 'その日までの自己ベスト']],
-    note: s ? `${brOf(s) ? (grBrOf(s.id) === 'mix' ? '途中で譜面が変わったプレイ・' : `${BR_NAMES[grBrOf(s.id)]}譜面 ${s.branch[grBrOf(s.id)]}ノーツ・`) : s.maxCombo ? `${s.maxCombo}ノーツ・` : ''}下に行くほど良い。0〜10付近を広げて表示しています` : '' };
+    note: s ? `${brOf(s) ? (grBrOf(s.id) === 'mix' ? '途中で譜面が変わったプレイ・' : `${BR_NAMES[grBrOf(s.id)]}譜面 ${s.branch[grBrOf(s.id)]}ノーツ・`) + (brUnique(s).length < brList(s).length ? '譜面を判別できないプレイは含みません・' : '') : s.maxCombo ? `${s.maxCombo}ノーツ・` : ''}下に行くほど良い。0〜10付近を広げて表示しています` : '' };
 }
 /** ② プレイ回数（日・週・月でまとめる） */
 function grCount(scope, from, to) {
@@ -272,7 +273,7 @@ function grHtml(scope) {
   if (which === 'best') opts = `<div class="seg grunit">${[['miss', '可＋不可'], ['score', 'スコア']].map(([k, l]) => `<button data-gb="${k}" class="${grSt.bm === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (which === 'rate' && scope.kind === 'all') opts = `<label class="grlv">★の絞り込み <select id="grLv">${grLvOptions().map(([v, l]) => `<option value="${v}"${grSt.lv === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
   const brSel = scope.kind === 'chart' && grBrOf(scope.id) ? (() => { const s = getSong(scope.id), cur = grBrOf(scope.id);
-    return `<div class="seg grunit grbr">${brList(s).concat('mix').map(k => `<button data-gbr="${k}" class="${cur === k ? 'on' : ''}">${BR_NAMES[k]}${k === 'mix' ? '' : '譜面'}</button>`).join('')}</div>`; })() : '';
+    return `<div class="seg grunit grbr">${brUnique(s).concat('mix').map(k => `<button data-gbr="${k}" class="${cur === k ? 'on' : ''}">${BR_NAMES[k]}${k === 'mix' ? '' : '譜面'}</button>`).join('')}</div>`; })() : '';
   return `${sel}${brSel}${range}${opts}<div id="grBody"></div>`;
 }
 function grFirstDay(scope) {

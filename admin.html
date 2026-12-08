@@ -491,9 +491,9 @@ function eventFormHtml(f) {
 /** 曲単位の設定カード（基準コース・ハンデ有無・コース別ハンデと連打単価） */
 /** 大会の譜面分岐の指定（分岐のある譜面だけ）：不問／普通／玄人／達人 */
 function evBrSelect(f, s) {
-  if (!brOf(s)) return '';
+  const u = brUnique(s); if (!u.length) return '';   // コンボ数が同じ譜面は、判定の合計から確認できないので指定できない
   const cur = f.chartBr[s.id] || '';
-  return ` <select class="evbr" data-evbr="${s.id}" title="譜面分岐の指定"><option value="">分岐不問</option>${brList(s).map(k => `<option value="${k}"${cur === k ? ' selected' : ''}>${BR_NAMES[k]}譜面</option>`).join('')}</select>`;
+  return ` <select class="evbr" data-evbr="${s.id}" title="譜面分岐の指定（コンボ数がほかの譜面と同じ譜面は指定できません）"><option value="">分岐不問</option>${u.map(k => `<option value="${k}"${cur === k ? ' selected' : ''}>${BR_NAMES[k]}譜面</option>`).join('')}</select>`;
 }
 function bindEvBr(f) {
   document.querySelectorAll('[data-evbr]').forEach(el => { el.onclick = e => e.stopPropagation();

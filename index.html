@@ -851,10 +851,19 @@ function chartStatsCalc() {
     if (!r.songId) continue;
     let x = m.get(r.songId);
     if (!x) { x = { recs: [], best: null, bestRec: null, crown: 'none', last: 0 }; m.set(r.songId, x); }
-    x.recs.push(r);
-    if (r.score != null && (x.best == null || r.score > x.best || (r.score === x.best && ts(r.playedAt) < ts(x.bestRec.playedAt)))) { x.best = r.score; x.bestRec = r; }
-    const c = crownOf(r, getSong(r.songId)); if (CROWN_RANK[c] > CROWN_RANK[x.crown]) x.crown = c;
-    x.last = Math.max(x.last, ts(r.playedAt));
+    const s = getSong(r.songId);
+    const add = (x, c) => {
+      x.recs.push(r);
+      if (r.score != null && (x.best == null || r.score > x.best || (r.score === x.best && ts(r.playedAt) < ts(x.bestRec.playedAt)))) { x.best = r.score; x.bestRec = r; }
+      if (CROWN_RANK[c] > CROWN_RANK[x.crown]) x.crown = c;
+      x.last = Math.max(x.last, ts(r.playedAt));
+    };
+    const c = crownOf(r, s);
+    add(x, c);   // 全体（混在・判別できないプレイも含む）
+    // 譜面ごとに記録を分ける設定の分岐曲：判別できた譜面の記録にも入れる（x.br.m など）
+    const sp = brSplit(s);
+    if (sp.length) { const k = brDetect(s, r.good + r.ok + r.bad);
+      if (sp.includes(k)) { x.br = x.br || {}; x.br[k] = x.br[k] || { recs: [], best: null, bestRec: null, crown: 'none', last: 0 }; add(x.br[k], c); } }
   }
   return m;
 }
@@ -1000,6 +1009,13 @@ function viewAllRecs(chartId) {
   bindPager((k, p) => { state.rec.allPage = p; render(); });
 }
 
+/** 譜面ごとに記録を分ける分岐曲：全体の下に小さく「達人譜面 [王冠] スコア」を並べる */
+function brSmallRows(c, x, noSub) {
+  const sp = brSplit(c); if (!sp.length) return '';
+  return `<div class="brsmall">${sp.map(k => { const y = x && x.br && x.br[k], sl = noSub ? '' : brSubLabel(c, k);
+    return `<div class="brs"><span class="brtag br-${k}">${BR_SHORT[k]}</span><span class="bn">${BR_NAMES[k]}譜面${sl ? `<small>${esc(sl)}</small>` : ''}</span>
+      ${crownHtml(y ? y.crown : 'none')}<span class="bs num">${y && y.best != null ? fmtN(y.best) : '—'}</span></div>`; }).join('')}</div>`;
+}
 /* ----- 楽曲を検索 ----- */
 function viewSongSearch() {
   const o = state.rec.song;
@@ -1027,7 +1043,7 @@ function renderSongSearch() {
       <div class="srows">${charts.map(c => { const x = stats.get(c.id);
         return `<button type="button" class="srow cc-${c.course}" data-chart="${esc(c.id)}">${cicon(c.course)}
           ${crownHtml(x ? x.crown : 'none')}<span class="sb">${x && x.best != null ? fmtN(x.best) : '<span class="none">記録なし</span>'}</span>
-          <span class="sn">${x ? `${x.recs.length}回` : ''}</span></button>`; }).join('')}</div></div>`).join('')}</div>`
+          <span class="sn">${x ? `${x.recs.length}回` : ''}</span></button>${brSmallRows(c, x)}`; }).join('')}</div></div>`).join('')}</div>`
       : '<div class="muted">該当する楽曲がありません。</div>'}
     ${pager(gs.length, page, 'song')}</div>`;
   document.querySelectorAll('[data-chart]').forEach(b => b.onclick = () => recPush({ t: 'chart', id: b.dataset.chart }));
@@ -1066,7 +1082,9 @@ function viewDiffSearch() {
 }
 function renderDiffList() {
   const o = state.rec.diff, stats = chartStats(), t = o.q.trim().toLowerCase(), gm = groupMap();
-  let rows = activeSongs().map(s => ({ s, x: stats.get(s.id) || null }))
+  // 譜面ごとに記録を分ける設定の分岐曲は、全体の行の代わりに譜面ごとの行を出す
+  let rows = activeSongs().flatMap(s => { const x = stats.get(s.id) || null, sp = brSplit(s);
+      return sp.length ? sp.map(k => ({ s: brView(s, k), x: (x && x.br && x.br[k]) || null, k })) : [{ s, x }]; })
     .filter(({ s, x }) => o.courses.has(s.course) && o.levels.has(s.level) && o.clear.has(clearOf(x)))
     .filter(({ s }) => !t || searchKey(s.title + ' ' + ((gm.get(s.title) || {}).composer || '')).includes(searchKey(t)));
   // 並べ替え：同じ列を押すたびに 昇順 → 降順 → 解除
@@ -1082,8 +1100,8 @@ function renderDiffList() {
   $('#dList').innerHTML = `<div class="card"><h2>${rows.length}譜面</h2>
     <div class="dtbl">
       <div class="drow dhead">${DIFF_COLS.map(([k, l]) => `<button type="button" data-sort="${k}" class="dh-${k}${o.sort === k ? ' on' : ''}">${l}${mark(k)}</button>`).join('')}</div>
-      ${rows.slice((page - 1) * PAGE, page * PAGE).map(({ s, x }) => `<button type="button" class="drow${rmCls(gm.get(s.title))}" data-chart="${esc(s.id)}"${gcStyle((gm.get(s.title) || {}).genre || s.genre)}>
-        <span class="dt">${esc(s.title)}</span>
+      ${rows.slice((page - 1) * PAGE, page * PAGE).map(({ s, x, k }) => `<button type="button" class="drow${rmCls(gm.get(s.title))}" data-chart="${esc(s.id)}"${k ? ` data-br="${k}"` : ''}${gcStyle((gm.get(s.title) || {}).genre || s.genre)}>
+        <span class="dt">${esc(s.title)}${k ? `<span class="brtag br-${k}" title="${BR_NAMES[k]}譜面">${BR_SHORT[k]}</span>` : ''}</span>
         <span class="dc cc-${s.course}">${cicon(s.course)}</span>
         <span class="dl"><b>★${s.level}</b>${s.subLevel ? `<small>${esc(subShort(s))}</small>` : ''}</span>
         <span class="dk">${crownHtml(x ? x.crown : 'none')}</span>
@@ -1097,7 +1115,7 @@ function renderDiffList() {
     if (o.sort !== k) { o.sort = k; o.dir = 1; } else if (o.dir === 1) o.dir = -1; else { o.sort = null; o.dir = 1; }
     o.page = 1; renderDiffList();
   });
-  document.querySelectorAll('.drow[data-chart]').forEach(b => b.onclick = () => recPush({ t: 'chart', id: b.dataset.chart }));
+  document.querySelectorAll('.drow[data-chart]').forEach(b => b.onclick = () => { if (b.dataset.br) grSt.br[b.dataset.chart] = b.dataset.br; recPush({ t: 'chart', id: b.dataset.chart }); });
   bindPager((k, p) => { state.rec.diff.page = p; renderDiffList(); });
 }
 
@@ -1283,7 +1301,11 @@ function viewSongDetail() {
     if (!r.songId) continue;
     const m = my.get(r.songId) || { n: 0, best: null, crown: 'none' };
     m.n++; if (r.score != null && (m.best == null || r.score > m.best)) m.best = r.score;
-    const c = crownOf(r, getSong(r.songId)); if (CROWN_RANK[c] > CROWN_RANK[m.crown]) m.crown = c;
+    const s = getSong(r.songId), c = crownOf(r, s); if (CROWN_RANK[c] > CROWN_RANK[m.crown]) m.crown = c;
+    const sp = brSplit(s);   // 譜面ごとに記録を分ける分岐曲
+    if (sp.length) { const k = brDetect(s, r.good + r.ok + r.bad);
+      if (sp.includes(k)) { m.br = m.br || {}; const y = m.br[k] = m.br[k] || { best: null, crown: 'none' };
+        if (r.score != null && (y.best == null || r.score > y.best)) y.best = r.score; if (CROWN_RANK[c] > CROWN_RANK[y.crown]) y.crown = c; } }
     my.set(r.songId, m);
   }
   const canGroup = g.charts.every(canEditSong);
@@ -1301,8 +1323,8 @@ function viewSongDetail() {
       <div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div style="min-width:0">
         <div class="cl">${cicon(c.course).replace('cicon', 'cicon lg')}${esc(cname(c))}${brOf(c) ? brMark(c).replace('brmk', 'brmk inl') : ''}${evIds.has(c.id) ? evBadge('inl') : ''}</div>
         <div class="cs">${esc(lvLabel(c))}　/　${brOf(c) ? `${notesText(c)}コンボ` : `${c.maxCombo ?? '---'}コンボ`}</div>
-        ${brOf(c) ? `<div class="cs brinfo">譜面分岐${c.branch.type === 'b' ? '（分岐し続ける）' : ''}：${brList(c).map(k => `<span class="bri"><span class="brtag br-${k}">${BR_SHORT[k]}</span>${c.branch[k]}${brSubLabel(c, k) ? `<small>（${esc(brSubLabel(c, k))}）</small>` : ''}</span>`).join(' ')}</div>` : ''}
-        <button type="button" class="cb tap" data-stats="${esc(c.id)}" title="自分の記録を見る">${crownHtml(m ? m.crown : 'none')}${m && m.best != null ? fmtN(m.best) : '<span class="none">記録なし</span>'}<span class="muted" style="font-size:12px">›</span></button></div>
+        ${brOf(c) ? `<div class="cs brinfo">譜面分岐${c.branch.type === 'b' ? '（分岐し続ける）' : ''}：${brList(c).map(k => `<div class="bri"><span class="brtag br-${k}">${BR_SHORT[k]}</span>${c.branch[k]}${brSubLabel(c, k) ? `<small>（${esc(brSubLabel(c, k))}）</small>` : ''}</div>`).join('')}</div>` : ''}
+        <button type="button" class="cb tap" data-stats="${esc(c.id)}" title="自分の記録を見る">${crownHtml(m ? m.crown : 'none')}${m && m.best != null ? fmtN(m.best) : '<span class="none">記録なし</span>'}<span class="muted" style="font-size:12px">›</span></button>${brSmallRows(c, m, true)}</div>
         ${linkButtons(c, canEditSong(c))}</div></div>`;
   }).join('')}</div>
   <div class="muted" style="margin-top:8px">王冠：${crownHtml('clear')}クリア（目安：不可10%未満）　${crownHtml('fc')}フルコンボ　${crownHtml('ap')}全良</div>

@@ -4,7 +4,7 @@
 const APP = 'taiko-score', SCHEMA = 2;
 const API_URL = (window.TAIKO_API_URL || '').trim();
 /** 必要なサーバー（GAS）のバージョン。Code.gs の SERVER_VERSION と合わせる */
-const REQUIRED_SERVER = '2.11';
+const REQUIRED_SERVER = '2.11.1';
 /** 端末が読めるデータの段階。新しい種類のデータ（例：外伝）を読めるようになったら1つ増やす。
  *  増えたら次の同期で全件を受け取り直す（古い版のときに読み飛ばしたデータは差分同期では二度と届かないため） */
 const DATA_LEVEL = 3;
@@ -87,7 +87,7 @@ const lvLabel = s => `★${s.level}` + (s.subLevel ? ' ' + subLabel(s) : '');
  *  初項は分岐に関係なく同じなので、スコアの計算はそのまま。変わるのはノーツ数だけ。
  *  最後まで演奏すれば 良＋可＋不可 は通った譜面のノーツ数と一致するので、合計から通った譜面を見分ける */
 const BR_KEYS = ['n', 'e', 'm'];
-const BR_NAMES = { n: '普通', e: '玄人', m: '達人', mix: '混在' };
+const BR_NAMES = { n: '普通', e: '玄人', m: '達人', mix: '混在', amb: '判別できない' };
 const BR_SHORT = { n: '普', e: '玄', m: '達', mix: '分岐' };
 const brOf = s => s && s.branch && BR_KEYS.filter(k => s.branch[k]).length >= 2 ? s.branch : null;
 const brList = s => { const b = brOf(s); return b ? BR_KEYS.filter(k => b[k]) : []; };
@@ -95,9 +95,10 @@ const brList = s => { const b = brOf(s); return b ? BR_KEYS.filter(k => b[k]) : 
 function normBranch(b, level) {
   if (!b || typeof b !== 'object') return null;
   const o = { type: b.type === 'b' ? 'b' : 'a' };
+  if (o.type === 'a' && b.split) o.split = true;
   BR_KEYS.forEach(k => { const v = Math.round(Number(b[k])); o[k] = isFinite(v) && v > 0 ? v : null; });
   if (BR_KEYS.filter(k => o[k]).length < 2) return null;
-  if (o.type === 'a' && level === 10 && b.sub && typeof b.sub === 'object') {
+  if (o.split && level === 10 && b.sub && typeof b.sub === 'object') {
     const sub = {}; BR_KEYS.forEach(k => { const x = b.sub[k]; if (o[k] && x && TIERS.includes(x.tier)) sub[k] = { tier: x.tier, tag: x.tag || null }; });
     if (Object.keys(sub).length) o.sub = sub;
   }
@@ -109,18 +110,20 @@ function notesRange(s) {
   if (b) { const v = brList(s).map(k => b[k]); return [Math.min(...v), Math.max(...v)]; }
   return s && s.maxCombo ? [s.maxCombo, s.maxCombo] : null;
 }
-/** 判定の合計から通った譜面：'n'|'e'|'m'（その譜面を最後まで通した）、'mix'（途中で変わった）、'out'（範囲外）。分岐なしは null */
+/** 判定の合計から通った譜面：'n'|'e'|'m'（その譜面を最後まで通した）、'mix'（途中で変わった）、
+ *  'amb'（コンボ数が同じ譜面が2つ以上あり、どれか判別できない）、'out'（範囲外）。分岐なしは null */
 function brDetect(s, total) {
   const b = brOf(s); if (!b || !total) return null;
-  const k = ['m', 'e', 'n'].find(x => b[x] === total);
-  if (k) return k;
+  const ks = BR_KEYS.filter(x => b[x] === total);
+  if (ks.length > 1) return 'amb';
+  if (ks.length) return ks[0];
   const [lo, hi] = notesRange(s);
   return total > lo && total < hi ? 'mix' : 'out';
 }
 /** 指定した譜面（なければいちばん多い譜面）のノーツ数 */
 const brNotes = (s, br) => { const b = brOf(s); return b ? (br && b[br]) || Math.max(...brList(s).map(k => b[k])) : s && s.maxCombo; };
 /** 分岐ごとの★10細分の表示 */
-const brSubLabel = (s, k) => { const x = s && s.branch && s.branch.sub && s.branch.sub[k]; return x ? subLabel({ subLevel: x }) : ''; };
+const brSubLabel = (s, k) => { const x = s && s.branch && s.branch.split && s.branch.sub && s.branch.sub[k]; return x ? subLabel({ subLevel: x }) : ''; };
 /** ノーツ数の表示（分岐あり：「781〜1074」） */
 const notesText = s => { const r = notesRange(s); return !r ? '' : r[0] === r[1] ? String(r[0]) : `${r[0]}〜${r[1]}`; };
 /** 譜面分岐のマーク（二股の矢印） */
@@ -130,8 +133,16 @@ const EV_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 1.6h7
 const evBadge = (cls, title) => `<i class="evmk${cls ? ' ' + cls : ''}" title="${title || '開催中の大会の対象'}">${EV_ICON}</i>`;
 /** 譜面分岐のある難易度に付けるバッジ */
 const brMark = s => brOf(s) ? `<i class="brmk" title="譜面分岐あり（${brList(s).map(k => BR_NAMES[k]).join('・')}）">${BR_ICON}</i>` : '';
-/** 通った譜面の小さな印（途中で譜面が変わったプレイは分岐マーク） */
-const brTag = (s, total) => { const k = brDetect(s, total); return k && k !== 'out' ? `<span class="brtag br-${k}" title="${BR_NAMES[k]}譜面${k === 'mix' ? '（途中で譜面が変わった）' : ''}">${k === 'mix' ? BR_ICON : BR_SHORT[k]}</span>` : ''; };
+/** 通った譜面の小さな印（途中で譜面が変わった・判別できないプレイは分岐マーク） */
+const brTag = (s, total) => { const k = brDetect(s, total); if (!k || k === 'out') return '';
+  const t = k === 'mix' ? '途中で譜面が変わった' : k === 'amb' ? 'コンボ数が同じ譜面があるため、通った譜面は判別できません' : BR_NAMES[k] + '譜面';
+  return `<span class="brtag br-${k === 'amb' ? 'mix' : k}" title="${t}">${k === 'mix' || k === 'amb' ? BR_ICON : BR_SHORT[k]}</span>`; };
+/** ほかの譜面とコンボ数が違う（判定の合計から見分けられる）譜面 */
+const brUnique = s => { const b = brOf(s); return b ? brList(s).filter(k => brList(s).filter(x => b[x] === b[k]).length === 1) : []; };
+/** 譜面ごとに記録を分ける設定の譜面で、記録を分ける譜面（達人→玄人→普通の順。見分けられる譜面だけ） */
+const brSplit = s => { const b = brOf(s); return b && b.type === 'a' && b.split ? BR_KEYS.filter(k => brUnique(s).includes(k)) : []; };
+/** 譜面ごとの表示用：★10細分をその譜面のものにした写し */
+const brView = (s, k) => Object.assign({}, s, { subLevel: (s.branch.sub && s.branch.sub[k]) || s.subLevel, _br: k });
 /** 判定の合計がノーツ数と合うか：{ ok, html }（入力画面の表示用） */
 function notesCheck(s, sum, br) {
   const r = notesRange(s); if (!r) return { ok: true, html: '' };
@@ -140,7 +151,7 @@ function notesCheck(s, sum, br) {
   if (br) { const n = b[br]; return { ok: sum === n, html: ` / ${n}（${BR_NAMES[br]}譜面）` + (sum === n ? '<span class="badge b-ok">一致</span>' : sum > 0 ? '<span class="badge b-warn">不一致</span>' : '') }; }
   const k = brDetect(s, sum);
   return { ok: !!k && k !== 'out', html: `（${notesText(s)}）` + (!sum ? '' : k === 'out' ? '<span class="badge b-warn">範囲外</span>'
-    : `<span class="badge b-ok">${k === 'mix' ? '途中で譜面が変わった' : BR_NAMES[k] + '譜面'}</span>`) };
+    : `<span class="badge b-ok">${k === 'mix' ? '途中で譜面が変わった' : k === 'amb' ? 'ノーツ数は一致（譜面は判別できません）' : BR_NAMES[k] + '譜面'}</span>`) };
 }
 /** 大会の分岐の指定（譜面ID、または同じ曲名・コースの譜面に付いた指定） */
 function eventBrFor(e, s) {
@@ -152,7 +163,8 @@ function eventBrFor(e, s) {
 /** 大会の対象になる判定数か（分岐の指定があればその譜面と一致、なければノーツ数の範囲内）。理由の文字列（問題なければ ''） */
 function eventBrWhy(e, s, r) {
   const b = brOf(s); if (!b || !r) return '';
-  const sum = r.good + r.ok + r.bad, br = eventBrFor(e, s);
+  const sum = r.good + r.ok + r.bad, br0 = eventBrFor(e, s);
+  const br = br0 && brUnique(s).includes(br0) ? br0 : null;   // ほかの譜面とコンボ数が同じ譜面の指定は確認できないので、不問と同じ
   if (br) return sum === b[br] ? '' : `${BR_NAMES[br]}譜面の指定です（判定の合計${sum}が${BR_NAMES[br]}譜面の${b[br]}と一致しません）`;
   const k = brDetect(s, sum);
   return k === 'out' ? `判定の合計${sum}がノーツ数の範囲（${notesText(s)}）外です` : '';
@@ -618,6 +630,7 @@ function brEditorHtml(s) {
     <div id="brBody" class="${on ? '' : 'hidden'}">
       <div class="seg brtype"><label><input type="radio" name="brType" value="a"${!b || b.type !== 'b' ? ' checked' : ''}> 分岐が少ない</label>
         <label><input type="radio" name="brType" value="b"${b && b.type === 'b' ? ' checked' : ''}> 分岐し続ける</label></div>
+      <label class="chk brsplitw"><input type="checkbox" id="brSplit"${b && b.split ? ' checked' : ''}> 譜面ごとに記録を分ける（★10の細分・ベストスコア・王冠を譜面ごとに持つ）</label>
       <div class="muted" style="font-size:12px">分岐が5回未満、または★10の細分が譜面ごとにある曲は「分岐が少ない」。それぞれの譜面を最初から最後まで通したときのコンボ数を入れてください（ない譜面は空欄）。最大コンボ数は、いちばん多い譜面の数になります。</div>
       ${BR_KEYS.map(k => `<div class="brrow"><span class="brtag br-${k}">${BR_SHORT[k]}</span><b>${BR_NAMES[k]}</b>
         <input id="brN_${k}" type="number" inputmode="numeric" min="0" value="${b && b[k] ? b[k] : ''}" placeholder="なし">
@@ -631,11 +644,13 @@ function brEditorBind() {
   const upd = () => {
     const on = q('brOn').checked, a = (document.querySelector('input[name="brType"]:checked') || {}).value !== 'b', lv = Number((q('sLevel') || {}).value);
     q('brBody').classList.toggle('hidden', !on);
-    document.querySelectorAll('.brsub').forEach(x => x.classList.toggle('hidden', !(a && lv === 10)));
+    const sp = a && q('brSplit').checked;
+    q('brSplit').closest('label').classList.toggle('hidden', !a);
+    document.querySelectorAll('.brsub').forEach(x => x.classList.toggle('hidden', !(sp && lv === 10)));
     const c = q('sCombo');
     if (c) { c.disabled = on; if (on) { const v = BR_KEYS.map(k => Number(q('brN_' + k).value) || 0); const mx = Math.max(...v); c.value = mx || ''; } }
   };
-  ['brOn', 'brN_n', 'brN_e', 'brN_m', 'sLevel'].forEach(id => { const el = q(id); if (el) el.addEventListener('input', upd); if (el) el.addEventListener('change', upd); });
+  ['brOn', 'brSplit', 'brN_n', 'brN_e', 'brN_m', 'sLevel'].forEach(id => { const el = q(id); if (el) el.addEventListener('input', upd); if (el) el.addEventListener('change', upd); });
   document.querySelectorAll('input[name="brType"]').forEach(r => r.addEventListener('change', upd));
   upd();
 }
@@ -645,9 +660,10 @@ function brEditorRead(level) {
   if (!q('brOn') || !q('brOn').checked) return { branch: null };
   const type = (document.querySelector('input[name="brType"]:checked') || {}).value === 'b' ? 'b' : 'a';
   const o = { type };
+  if (type === 'a' && q('brSplit').checked) o.split = true;
   BR_KEYS.forEach(k => { const v = Math.round(Number(q('brN_' + k).value)); o[k] = isFinite(v) && v > 0 ? v : null; });
   if (BR_KEYS.filter(k => o[k]).length < 2) return { err: '譜面分岐ありの場合は、2つ以上の譜面のコンボ数を入れてください。' };
-  if (type === 'a' && level === 10) {
+  if (o.split && level === 10) {
     const sub = {};
     BR_KEYS.forEach(k => { const t = q('brT_' + k).value; if (o[k] && t) sub[k] = { tier: t, tag: t === 'SS' ? null : t === 'F' ? 'jiriki' : q('brG_' + k).value }; });
     if (Object.keys(sub).length) o.sub = sub;
