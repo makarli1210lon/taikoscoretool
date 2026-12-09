@@ -635,7 +635,8 @@ function renderSongList() {
   });
 }
 function songInfoFields(g) {
-  return `<div class="grid2">
+  return `<label>読み（任意・ひらがな。検索と曲名順の並びに使います）</label><input id="sReading" maxlength="100" value="${esc(g ? g.reading || '' : '')}" placeholder="例：えま" autocomplete="off">
+  <div class="grid2">
     <div><label>作曲者（任意）</label><input id="sComposer" maxlength="60" value="${esc(g ? g.composer : '')}" autocomplete="off"></div>
     <div><label>アーケード追加日（任意）</label><input id="sAdded" type="date" value="${esc(g ? g.addedDate : '')}"></div></div>
     ${g ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="sRemoved"${g.removed ? ' checked' : ''}> 削除曲（アーケードから削除された曲）</label>
@@ -643,7 +644,7 @@ function songInfoFields(g) {
     <div class="muted" style="font-size:12px">削除曲は灰色・取り消し線で表示し、大会の課題曲には選べなくなります。スコアの登録や、段位・外伝の課題曲としては今まで通り使えます。</div>` : ''}`;
 }
 const readInfo = () => { const rm = $('#sRemoved') ? $('#sRemoved').checked : false;
-  return { composer: $('#sComposer').value.trim().slice(0, 60), addedDate: isYmd($('#sAdded').value) ? $('#sAdded').value : '',
+  return { composer: $('#sComposer').value.trim().slice(0, 60), addedDate: isYmd($('#sAdded').value) ? $('#sAdded').value : '', reading: $('#sReading') ? $('#sReading').value.trim().slice(0, 100) : '',
     ...($('#sRemoved') ? { removed: rm, removedDate: rm && isYmd($('#sRemovedDate').value) ? $('#sRemovedDate').value : '' } : {}) }; };
 function songFormHtml(f) {
   const gm = groupMap();
@@ -693,6 +694,7 @@ function songMultiFormHtml(f) {
   const head = f.mode === 'newSong'
     ? `<label>楽曲名</label><input id="sTitle" autocomplete="off" value="${v('title')}"><div class="muted" id="sTitleNote" style="font-size:12px"></div>
        <label>ジャンル</label><input id="sGenre" list="genres" autocomplete="off" value="${v('genre')}">${genreList()}
+       <label>読み（任意・ひらがな。検索と曲名順の並びに使います）</label><input id="sReading" maxlength="100" value="${v('reading')}" placeholder="例：えま" autocomplete="off">
        <div class="grid2"><div><label>作曲者（任意）</label><input id="sComposer" maxlength="60" value="${v('composer')}" autocomplete="off"></div>
          <div><label>アーケード追加日（任意）</label><input id="sAdded" type="date" value="${v('added')}"></div></div>`
     : `<div class="picked"${gcStyle(g && g.genre)}><div><strong>${esc(f.title)}</strong>${genreTag(g && g.genre)}</div></div>`;
@@ -706,7 +708,7 @@ function bindSongMultiForm(f) {
   const upd = () => { const n = mcCollect(f.mc).list.length; $('#sSave').textContent = n ? `${n}譜面を追加する` : '追加する'; $('#sSave').disabled = !n; };
   mcBind(f.mc, $('#mcBox'), upd); upd();
   if (f.mode === 'newSong') {
-    [['#sTitle', 'title'], ['#sGenre', 'genre'], ['#sComposer', 'composer'], ['#sAdded', 'added']].forEach(([sel, k]) => { $(sel).addEventListener('input', e => { f.v[k] = e.target.value; }); });
+    [['#sTitle', 'title'], ['#sGenre', 'genre'], ['#sReading', 'reading'], ['#sComposer', 'composer'], ['#sAdded', 'added']].forEach(([sel, k]) => { $(sel).addEventListener('input', e => { f.v[k] = e.target.value; }); });
     const check = () => {
       const g = groupMap().get(($('#sTitle').value || '').trim());
       mcSetExisting(f.mc, g ? g.charts : []);
@@ -734,7 +736,7 @@ function bindSongMultiForm(f) {
     const now = isoLocal();
     // IDはコースごとに一度だけ決める（2回送られても同じ譜面の上書きになる）
     await saveSongs(list.map(x => ({ id: f.newIds[x.course] || (f.newIds[x.course] = newSongId()), createdAt: now, deleted: false,
-      title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, wikiUrl: x.wikiUrl, videoUrl: x.videoUrl, updatedAt: now })));
+      title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, wikiUrl: x.wikiUrl, videoUrl: x.videoUrl, updatedAt: now })));
   };
 }
 function bindSongForm(f) {

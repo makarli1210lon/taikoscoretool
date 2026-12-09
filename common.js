@@ -4,7 +4,7 @@
 const APP = 'taiko-score', SCHEMA = 2;
 const API_URL = (window.TAIKO_API_URL || '').trim();
 /** 必要なサーバー（GAS）のバージョン。Code.gs の SERVER_VERSION と合わせる */
-const REQUIRED_SERVER = '2.11.1';
+const REQUIRED_SERVER = '2.11.2';
 /** 端末が読めるデータの段階。新しい種類のデータ（例：外伝）を読めるようになったら1つ増やす。
  *  増えたら次の同期で全件を受け取り直す（古い版のときに読み飛ばしたデータは差分同期では二度と届かないため） */
 const DATA_LEVEL = 3;
@@ -185,8 +185,10 @@ const songMeta = g => (g.composer ? `<span class="meta">${esc(g.composer)}</span
  *   作曲者（小）
  *   ジャンル（小）　追加日（小）
  */
+/** 段位名で検索したときの「どの段位の何曲目か」 */
+const danHitHtml = g => g._dan && g._dan.length ? `<div class="sdan">${g._dan.map(x => `<span>🏯 ${esc(x)}</span>`).join('')}</div>` : '';
 function songHead(g, extra) {
-  return `<div class="shead${rmCls(g)}"><div class="st">${esc(g.title)}</div>
+  return `<div class="shead${rmCls(g)}">${g.reading ? `<div class="srd">${esc(g.reading)}</div>` : ''}<div class="st">${esc(g.title)}</div>${danHitHtml(g)}
     ${g.composer ? `<div class="ss">${esc(g.composer)}</div>` : ''}
     <div class="ss">${genreTag(g.genre)}${rmTag(g)}${g.addedDate ? `<span class="meta">${fmtYmd(g.addedDate)} 追加</span>` : ''}${extra || ''}</div></div>`;
 }
@@ -224,8 +226,9 @@ const crownHtml = c => `<i class="crown cr-${c}" title="${CROWN_LABEL[c]}" aria-
 function groupSongs(songs) {
   const m = new Map();
   for (const s of songs.filter(s => !s.deleted).sort(songSort)) {
-    if (!m.has(s.title)) m.set(s.title, { title: s.title, genre: '', composer: '', addedDate: '', removed: false, removedDate: '', charts: [] });
+    if (!m.has(s.title)) m.set(s.title, { title: s.title, genre: '', composer: '', addedDate: '', removed: false, removedDate: '', reading: '', charts: [] });
     const g = m.get(s.title); g.charts.push(s);
+    if (!g.reading && s.reading) g.reading = s.reading;
     if (s.removed) { g.removed = true; if (!g.removedDate && s.removedDate) g.removedDate = s.removedDate; }
     if (!g.genre && s.genre) g.genre = s.genre;
     if (!g.composer && s.composer) g.composer = s.composer;
@@ -235,14 +238,49 @@ function groupSongs(songs) {
 }
 /* ----- 並べ替え・絞り込み ----- */
 const SORTS = { title: '曲名順', added: '追加日が新しい順', addedOld: '追加日が古い順', composer: '作曲者順', genre: 'ジャンル順' };
+/** 検索語に一致するか：曲名・ジャンル・作曲者は部分一致、読みは先頭からの一致（tk は searchKey 済み） */
+function songMatch(g, tk, extra) {
+  if (!tk) return true;
+  return searchKey(g.title + ' ' + (g.genre || '') + ' ' + (g.composer || '') + (extra ? ' ' + extra : '')).includes(tk) || (!!g.reading && searchKey(g.reading).startsWith(tk));
+}
+/**
+ * 段位名での検索（「超人」などと完全に一致したとき）：その段位に登録されたことのある課題曲 [{ id, d, slot }]
+ *  段位の古い順（バージョンの開始日順。外伝は開始日順）→ 1・2・3曲目の順。段位名でなければ null
+ */
+function danNameHits(q) {
+  const name = String(q || '').trim();
+  if (!name || typeof DAN_RANK_NAME === 'undefined') return null;
+  const rk = Object.keys(DAN_RANK_NAME).find(r => DAN_RANK_NAME[r] === name);
+  if (rk == null) return null;
+  const all = (typeof db !== 'undefined' && db && db.dans) || (typeof D !== 'undefined' && D && D.dans) || [];
+  const ds = all.filter(d => !d.deleted && Number(d.rank) === Number(rk));
+  const vers = danSortVersions([...new Set(ds.filter(d => !isGaiden(d)).map(d => d.version))]).reverse();   // 古い順
+  ds.sort((a, b) => isGaiden(a) || isGaiden(b) ? (a.start || '').localeCompare(b.start || '') || a.title.localeCompare(b.title, 'ja')
+    : vers.indexOf(a.version) - vers.indexOf(b.version));
+  const out = [];
+  ds.forEach(d => (d.chartIds || []).forEach((id, i) => { if (id) out.push({ id, d, slot: i }); }));
+  return out;
+}
 function filterSortGroups(gm, q, genre, sort) {
   const t = String(q || '').trim().toLowerCase();
   const gkey = g => String(g || '').replace(/[™\s]/g, '');
+  const genreOk = g => !genre ? true : genre === '__other' ? !genreColor(g.genre) : gkey(g.genre) === gkey(genre);
+  // 段位名と完全に一致：その段位の課題曲を、段位の古い順・1→2→3曲目の順に（並べ替えの指定より優先）
+  const dh = danNameHits(q);
+  if (dh) {
+    const byChart = new Map(); gm.forEach(g => g.charts.forEach(c => byChart.set(c.id, g)));
+    const out = new Map();
+    dh.forEach(h => { const g = byChart.get(h.id), c = getSong(h.id); if (!g || !genreOk(g)) return;
+      if (!out.has(g.title)) out.set(g.title, Object.assign({}, g, { _dan: [] }));
+      out.get(g.title)._dan.push(`${danFullName(h.d)} ${h.slot + 1}曲目${c ? '（' + cshort(c) + '）' : ''}`); });
+    return [...out.values()];
+  }
   const tk = searchKey(t);
-  let gs = [...gm.values()].filter(g => !tk || searchKey(g.title + ' ' + g.genre + ' ' + g.composer).includes(tk));
+  let gs = [...gm.values()].filter(g => songMatch(g, tk));
   if (genre === '__other') gs = gs.filter(g => !genreColor(g.genre));
   else if (genre) gs = gs.filter(g => gkey(g.genre) === gkey(genre));
-  const byTitle = (a, b) => a.title.localeCompare(b.title, 'ja');
+  // 曲名順：読みがあれば読みで並べる（漢字の曲名も五十音順に近くなる）
+  const byTitle = (a, b) => (a.reading || a.title).localeCompare(b.reading || b.title, 'ja') || a.title.localeCompare(b.title, 'ja');
   // 空欄は常に末尾
   const blankLast = (va, vb, cmp) => !va && !vb ? 0 : !va ? 1 : !vb ? -1 : cmp(va, vb);
   const gIdx = g => { const i = GENRES.findIndex(x => gkey(x) === gkey(g)); return i < 0 ? 99 : i; };
@@ -255,7 +293,7 @@ function filterSortGroups(gm, q, genre, sort) {
 }
 /** 検索欄＋ジャンル絞り込み＋並べ替え。o は { songQ, songGenre, songSort } を持つ状態オブジェクト */
 function sortBar(o) {
-  return `<input id="sq" type="search" placeholder="曲名・ジャンル・作曲者で検索" value="${esc(o.songQ)}" autocomplete="off">
+  return `<input id="sq" type="search" placeholder="曲名・読み・ジャンル・作曲者・段位名（例：超人）で検索" value="${esc(o.songQ)}" autocomplete="off">
   <div class="grid2" style="margin-top:8px">
     <select id="sGenreF"><option value="">すべてのジャンル</option>${GENRES.map(g => `<option value="${esc(g)}"${o.songGenre === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}<option value="__other"${o.songGenre === '__other' ? ' selected' : ''}>その他・未設定</option></select>
     <select id="sSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}"${o.songSort === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
@@ -472,7 +510,7 @@ const mcFilled = d => !!(d && d.level);
 function mcTabLabel(st, c) {
   const ex = st.existing[c], d = st.data[c];
   if (ex) return "登録済";
-  if (mcFilled(d)) return `★${d.level}${+d.level === 10 && d.tier ? ' ' + d.tier : ''}`;
+  if (mcFilled(d)) return `★${d.level}${+d.level === 10 && d.tier ? ' ' + d.tier : ''}${d.br && d.br._on ? ' 分岐' : ''}`;
   return '未入力';
 }
 function mcTabsHtml(st) {
@@ -500,6 +538,7 @@ function mcPanelHtml(st) {
         <div><label>最大コンボ数</label><input id="mcCombo" type="number" inputmode="numeric" min="0" value="${esc(d.maxCombo ?? '')}"></div>
         <div><label>初項（良1回の点）</label><input id="mcShoko" type="number" inputmode="numeric" min="0" value="${esc(d.shoko ?? '')}" placeholder="不明なら空欄"></div>
       </div>
+      ${brEditorHtml({ branch: d.br })}
       ${st.links ? urlField('mcWiki', '攻略wikiのURL（任意・https://〜）', d.wikiUrl) + urlField('mcVideo', 'プレイ動画のURL（任意・https://〜）', d.videoUrl) : ''}
     </div>
     ${lv ? `<div class="mcbtns"><button type="button" class="btn sub small" id="mcClear">${esc(COURSES[c])}の入力を消す</button></div>` : '<div class="muted" style="margin-top:6px">★を選ぶと、このコースも一緒に登録します。</div>'}
@@ -554,6 +593,9 @@ function mcBind(st, box, onChange) {
   box.querySelectorAll('input[name=mcTag]').forEach(r => r.onchange = () => { d().tag = r.value; });
   [['#mcCombo', 'maxCombo'], ['#mcShoko', 'shoko'], ['#mcWiki', 'wikiUrl'], ['#mcVideo', 'videoUrl']].forEach(([sel, k]) => { const el = q(sel); if (el) el.oninput = () => { d()[k] = el.value; }; });
   if (st.links) bindUrlFields(box);
+  // 分岐の入力：タブの表示は文字だけ書き換える（タブを作り直すと、入力欄から離れた瞬間のタブのクリックが消えるため）
+  if (q('#brOn')) brEditorBind('mcLevel', 'mcCombo', raw => { if (!st.data[c] && !raw._on) return; d().br = raw; if (raw._on) d().maxCombo = q('#mcCombo').value;
+    const sm = box.querySelector(`[data-mct="${c}"] small`); if (sm) sm.textContent = mcTabLabel(st, c); });
 }
 /** 登録するコースの一覧と、確認が必要な点 */
 function mcCollect(st) {
@@ -563,11 +605,23 @@ function mcCollect(st) {
     if (st.existing[c] || !mcFilled(d)) return;
     const level = +d.level, tier = level === 10 ? (d.tier || '') : '';
     const subLevel = tier ? { tier, tag: tier === 'SS' ? null : tier === 'F' ? 'jiriki' : (d.tag || 'jiriki') } : null;
-    const maxCombo = nn(d.maxCombo), shoko = nn(d.shoko);
+    let maxCombo = nn(d.maxCombo), branch = null;
+    const shoko = nn(d.shoko);
+    if (d.br && d.br._on) {   // 譜面分岐（追加の時点から設定できる）
+      const b = d.br, o = { type: b.type === 'b' ? 'b' : 'a' };
+      if (o.type === 'a' && b.split) o.split = true;
+      BR_KEYS.forEach(k => { const v = Math.round(Number(b[k])); o[k] = isFinite(v) && v > 0 ? v : null; });
+      if (BR_KEYS.filter(k => o[k]).length < 2) errs.push(`${COURSES[c]}：譜面分岐ありの場合は、2つ以上の譜面のコンボ数を入れてください。`);
+      else {
+        if (o.split && level === 10) { const sub = {}; BR_KEYS.forEach(k => { const x = b.sub && b.sub[k]; if (o[k] && x && x.tier) sub[k] = { tier: x.tier, tag: x.tier === 'SS' ? null : x.tier === 'F' ? 'jiriki' : (x.tag || 'jiriki') }; });
+          if (Object.keys(sub).length) o.sub = sub; }
+        branch = o; maxCombo = Math.max(...BR_KEYS.map(k => o[k] || 0));
+      }
+    }
     const wikiUrl = String(d.wikiUrl || '').trim(), videoUrl = String(d.videoUrl || '').trim();
     if ((wikiUrl && !isHttps(wikiUrl)) || (videoUrl && !isHttps(videoUrl))) errs.push(`${COURSES[c]}：URLは https:// で始まるものを入力してください。`);
     if (shoko != null && shoko % 10 !== 0) warn.push(`${COURSES[c]}の初項（${shoko}）が10点単位ではありません。`);
-    list.push({ course: c, level, subLevel, maxCombo, shoko, wikiUrl, videoUrl });
+    list.push({ course: c, level, subLevel: subLevel || (branch && branch.sub && branch.sub[['m', 'e', 'n'].find(k => branch.sub[k])]) || null, maxCombo, shoko, wikiUrl, videoUrl, branch });
   });
   return { list, warn, errs };
 }
@@ -600,7 +654,7 @@ function pickChart(curId, onPick, songs, opts) {
     if (qk) {
       // 一致した位置が前ほど上に（曲名の先頭一致 → 曲名の途中 → 作曲者・ジャンル）
       list = list.map(s => { const tk = searchKey(s.title), i = tk.indexOf(qk), g = gm.get(s.title) || {};
-        const o = i >= 0 ? i : searchKey((g.composer || '') + ' ' + (s.genre || '')).includes(qk) ? 1000 : -1; return { s, o }; })
+        const o = i >= 0 ? i : (g.reading && searchKey(g.reading).startsWith(qk)) || searchKey((g.composer || '') + ' ' + (s.genre || '')).includes(qk) ? 1000 : -1; return { s, o }; })
         .filter(x => x.o >= 0).sort((a, b) => a.o - b.o || songSort(a.s, b.s)).map(x => x.s);
     } else list.sort(songSort);
     const LIMIT = 80, mark = s => { if (!qk) return esc(s.title); // 曲名の一致部分を強調（そろえた文字で位置を探すので、見つからなければそのまま）
@@ -625,7 +679,7 @@ function pickChart(curId, onPick, songs, opts) {
 
 /* ----- 譜面分岐の入力欄（楽曲の「難易度を編集」画面。管理画面・プレイヤー画面で共通） ----- */
 function brEditorHtml(s) {
-  const b = s && s.branch, on = !!brOf(s), sub = (b && b.sub) || {};
+  const b = s && s.branch, on = !!brOf(s) || !!(b && b._on), sub = (b && b.sub) || {};
   return `<div class="brbox"><label class="chk"><input type="checkbox" id="brOn"${on ? ' checked' : ''}> 譜面分岐あり（普通・玄人・達人譜面）</label>
     <div id="brBody" class="${on ? '' : 'hidden'}">
       <div class="seg brtype"><label><input type="radio" name="brType" value="a"${!b || b.type !== 'b' ? ' checked' : ''}> 分岐が少ない</label>
@@ -638,21 +692,32 @@ function brEditorHtml(s) {
           <select id="brG_${k}"><option value="jiriki">地力</option><option value="kojinsa"${sub[k] && sub[k].tag === 'kojinsa' ? ' selected' : ''}>個人差</option></select></span></div>`).join('')}
     </div></div>`;
 }
-function brEditorBind() {
+/** levelId・comboId：★と最大コンボ数の入力欄、onRaw：入力のたびに入力途中の内容を受け取る（タブを切り替えても消えないように） */
+function brEditorBind(levelId, comboId, onRaw) {
+  levelId = levelId || 'sLevel'; comboId = comboId || 'sCombo';
   const q = id => document.getElementById(id);
   if (!q('brOn')) return;
   const upd = () => {
-    const on = q('brOn').checked, a = (document.querySelector('input[name="brType"]:checked') || {}).value !== 'b', lv = Number((q('sLevel') || {}).value);
+    const on = q('brOn').checked, a = (document.querySelector('input[name="brType"]:checked') || {}).value !== 'b', lv = Number((q(levelId) || {}).value);
     q('brBody').classList.toggle('hidden', !on);
     const sp = a && q('brSplit').checked;
     q('brSplit').closest('label').classList.toggle('hidden', !a);
     document.querySelectorAll('.brsub').forEach(x => x.classList.toggle('hidden', !(sp && lv === 10)));
-    const c = q('sCombo');
+    const c = q(comboId);
     if (c) { c.disabled = on; if (on) { const v = BR_KEYS.map(k => Number(q('brN_' + k).value) || 0); const mx = Math.max(...v); c.value = mx || ''; } }
+    if (onRaw) onRaw(brEditorRaw());
   };
-  ['brOn', 'brSplit', 'brN_n', 'brN_e', 'brN_m', 'sLevel'].forEach(id => { const el = q(id); if (el) el.addEventListener('input', upd); if (el) el.addEventListener('change', upd); });
+  document.querySelectorAll('.brbox select').forEach(el => el.addEventListener('change', upd));
+  ['brOn', 'brSplit', 'brN_n', 'brN_e', 'brN_m', levelId].forEach(id => { const el = q(id); if (el) el.addEventListener('input', upd); if (el) el.addEventListener('change', upd); });
   document.querySelectorAll('input[name="brType"]').forEach(r => r.addEventListener('change', upd));
   upd();
+}
+/** 入力途中の内容（保存前の控え） */
+function brEditorRaw() {
+  const q = id => document.getElementById(id), sub = {};
+  BR_KEYS.forEach(k => { if (q('brT_' + k).value) sub[k] = { tier: q('brT_' + k).value, tag: q('brG_' + k).value }; });
+  return { _on: q('brOn').checked, type: (document.querySelector('input[name="brType"]:checked') || {}).value === 'b' ? 'b' : 'a', split: q('brSplit').checked,
+    n: q('brN_n').value, e: q('brN_e').value, m: q('brN_m').value, sub };
 }
 /** 入力欄から読み取る：{ branch, err }（分岐なしは branch=null） */
 function brEditorRead(level) {
