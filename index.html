@@ -1038,7 +1038,7 @@ function renderSongSearch() {
   const page = Math.min(o.page, Math.max(1, Math.ceil(gs.length / PAGE)));
   $('#rsList').innerHTML = `<div class="card"><h2>${gs.length}曲</h2>
     ${gs.length ? `<div class="list">${gs.slice((page - 1) * PAGE, page * PAGE).map(({ g, charts }) => `<div class="item${rmCls(g)}"${gcStyle(g.genre)}>
-      <div class="shead">${g.reading ? `<div class="srd">${esc(g.reading)}</div>` : ''}<div class="st">${esc(g.title)}</div>${danHitHtml(g)}${g.composer ? `<div class="sc">${esc(g.composer)}</div>` : ''}
+      <div class="shead">${g.reading && g._rd ? `<div class="srd">${esc(g.reading)}</div>` : ''}<div class="st">${esc(g.title)}</div>${danHitHtml(g)}${g.composer ? `<div class="sc">${esc(g.composer)}</div>` : ''}
         <div class="ss">${genreTag(g.genre)}${rmTag(g)}${g.addedDate ? `<span class="meta">${fmtYmd(g.addedDate)} 追加</span>` : ''}</div></div>
       <div class="srows">${charts.map(c => { const x = stats.get(c.id);
         return `<button type="button" class="srow cc-${c.course}" data-chart="${esc(c.id)}">${cicon(c.course)}
@@ -1313,7 +1313,7 @@ function viewSongDetail() {
   $('#view').innerHTML = `
   <button class="btn sub small" id="back" style="margin-bottom:10px">‹ 楽曲リスト</button>
   <div class="card" style="border-left:5px solid var(--gc,var(--line))"${gcStyle(g.genre)}>
-    <div class="row between" style="flex-wrap:nowrap;align-items:flex-start">${songHead(g)}
+    <div class="row between" style="flex-wrap:nowrap;align-items:flex-start">${songHead(g, '', true)}
       <button type="button" class="btn sub small${canGroup ? '' : ' faded'}" id="gEdit">曲情報</button></div>
   </div>
   <div class="card"><h2>難易度</h2><div class="list">${g.charts.map(c => {
@@ -1321,8 +1321,9 @@ function viewSongDetail() {
     // [記号]コース名（大）／★ 細分 / コンボ数（小）／[王冠] ベストスコア（中）
     return `<div class="item crow cc-${c.course}" id="c_${esc(c.id)}">
       <div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div style="min-width:0">
-        <div class="cl">${cicon(c.course).replace('cicon', 'cicon lg')}${esc(cname(c))}${brOf(c) ? brMark(c).replace('brmk', 'brmk inl') : ''}${evIds.has(c.id) ? evBadge('inl') : ''}</div>
+        <div class="cl">${cicon(c.course).replace('cicon', 'cicon lg')}${esc(cname(c))}${brMark(c).replace('brmk', 'brmk inl')}${evIds.has(c.id) ? evBadge('inl') : ''}</div>
         <div class="cs">${esc(lvLabel(c))}　/　${brOf(c) ? `${notesText(c)}コンボ` : `${c.maxCombo ?? '---'}コンボ`}</div>
+        ${brForced(c) ? `<div class="cs brinfo">譜面分岐：強制（${esc(brPathText(c))}）</div>` : ''}
         ${brOf(c) ? `<div class="cs brinfo">譜面分岐${c.branch.type === 'b' ? '（分岐し続ける）' : ''}：${brList(c).map(k => `<div class="bri"><span class="brtag br-${k}">${BR_SHORT[k]}</span>${c.branch[k]}${brSubLabel(c, k) ? `<small>（${esc(brSubLabel(c, k))}）</small>` : ''}</div>`).join('')}</div>` : ''}
         <button type="button" class="cb tap" data-stats="${esc(c.id)}" title="自分の記録を見る">${crownHtml(m ? m.crown : 'none')}${m && m.best != null ? fmtN(m.best) : '<span class="none">記録なし</span>'}<span class="muted" style="font-size:12px">›</span></button>${brSmallRows(c, m, true)}</div>
         ${linkButtons(c, canEditSong(c))}</div></div>`;
@@ -1507,7 +1508,7 @@ function saveChart(f) {
   let subLevel = null;
   if (level === 10 && tier) subLevel = { tier, tag: tier === 'SS' ? null : tier === 'F' ? 'jiriki' : (tagEl ? tagEl.value : 'jiriki') };
   const br = brEditorRead(level); if (br.err) { alert(br.err); return; }
-  const shoko = nn($('#sShoko').value), maxCombo = br.branch ? brNotes(br, null) : nn($('#sCombo').value);
+  const shoko = nn($('#sShoko').value), maxCombo = br.branch && br.branch.type !== 'f' ? brNotes(br, null) : nn($('#sCombo').value);
   if (br.branch && br.branch.sub && !subLevel) { const k = ['m', 'e', 'n'].find(x => br.branch.sub[x]); subLevel = br.branch.sub[k]; }
   if (shoko != null && shoko % 10 !== 0 && !confirm('初項は通常10点単位です。このまま保存しますか？')) return;
   const data = { title, genre, ...info, course, level, subLevel, maxCombo, shoko, branch: br.branch, updatedAt: isoLocal() };

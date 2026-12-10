@@ -783,7 +783,7 @@ function bindSongForm(f) {
     const level = Number($('#sLevel').value), tier = $('#sTier').value, tagEl = document.querySelector('input[name="sTag"]:checked');
     const subLevel = level === 10 && tier ? { tier, tag: tier === 'SS' ? null : tier === 'F' ? 'jiriki' : (tagEl ? tagEl.value : 'jiriki') } : null;
     const br = brEditorRead(level); if (br.err) { alert(br.err); return; }
-    const shoko = nn($('#sShoko').value), maxCombo = br.branch ? brNotes(br, null) : nn($('#sCombo').value);
+    const shoko = nn($('#sShoko').value), maxCombo = br.branch && br.branch.type !== 'f' ? brNotes(br, null) : nn($('#sCombo').value);
     let sl = subLevel; if (br.branch && br.branch.sub && !sl) { const k = ['m', 'e', 'n'].find(x => br.branch.sub[x]); sl = br.branch.sub[k]; }
     if (shoko != null && shoko % 10 !== 0 && !confirm('初項は通常10点単位です。このまま保存しますか？')) return;
     const now = isoLocal();
