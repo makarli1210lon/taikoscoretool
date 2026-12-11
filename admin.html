@@ -679,6 +679,7 @@ function songFormHtml(f) {
     <div class="grid2"><div><label>最大コンボ数</label><input id="sCombo" type="number" inputmode="numeric" min="0" value="${sv('maxCombo')}"></div>
       <div><label>初項（良1回の点）</label><input id="sShoko" type="number" inputmode="numeric" min="0" value="${sv('shoko')}" placeholder="不明なら空欄"></div></div>
     ${brEditorHtml(ed)}
+    ${rankFieldsHtml(ed)}
     ${urlField('sWiki', '攻略wikiのURL（任意・https://〜）', sv('wikiUrl'))}${urlField('sVideo', 'プレイ動画のURL（任意・https://〜）', sv('videoUrl'))}
     <div class="muted" style="margin-top:6px">プレイヤーの詳細ページには、攻略URLがある場合だけ「攻略」「▶」が表示されます（動画のみでは表示されません）。</div>
     ${ed && ed.createdBy && ed.createdBy !== 'admin' ? `<div class="muted" style="margin-top:6px">👤 ${esc(ed.createdBy)} が追加した譜面です。</div>` : ''}
@@ -736,7 +737,7 @@ function bindSongMultiForm(f) {
     const now = isoLocal();
     // IDはコースごとに一度だけ決める（2回送られても同じ譜面の上書きになる）
     await saveSongs(list.map(x => ({ id: f.newIds[x.course] || (f.newIds[x.course] = newSongId()), createdAt: now, deleted: false,
-      title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, wikiUrl: x.wikiUrl, videoUrl: x.videoUrl, updatedAt: now })));
+      title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, kiwami: x.kiwami, balloon: x.balloon, rollHits: x.rollHits, wikiUrl: x.wikiUrl, videoUrl: x.videoUrl, updatedAt: now })));
   };
 }
 function bindSongForm(f) {
@@ -787,7 +788,7 @@ function bindSongForm(f) {
     let sl = subLevel; if (br.branch && br.branch.sub && !sl) { const k = ['m', 'e', 'n'].find(x => br.branch.sub[x]); sl = br.branch.sub[k]; }
     if (shoko != null && shoko % 10 !== 0 && !confirm('初項は通常10点単位です。このまま保存しますか？')) return;
     const now = isoLocal();
-    await saveSongs([{ ...(ed || { id: f.newId || (f.newId = newSongId()), createdAt: now, deleted: false }), title, genre, ...info, course, level, subLevel: sl, maxCombo, shoko, wikiUrl, videoUrl, branch: br.branch, updatedAt: now }]);
+    await saveSongs([{ ...(ed || { id: f.newId || (f.newId = newSongId()), createdAt: now, deleted: false }), title, genre, ...info, course, level, subLevel: sl, maxCombo, shoko, wikiUrl, videoUrl, branch: br.branch, ...rankFieldsRead(), updatedAt: now }]);
   };
   if ($('#sDel')) $('#sDel').onclick = async () => {
     const s = getSong(f.id);

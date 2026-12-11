@@ -800,3 +800,19 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .brmk.forced.br-m{background:#c8399a}.brmk.forced.br-e{background:#2f78c4}.brmk.forced.br-n{background:#7a8088}
 .brpath{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:6px}.brpath select{width:auto;padding:4px 6px}
 .brbox .hidden{display:none}
+
+/* ===== v2.15：スコアランク ===== */
+.srank{display:inline-flex;align-items:center;margin-left:4px;vertical-align:middle;line-height:1;position:relative}
+.srank img{width:28px;height:28px;display:block;margin:-5px -2px}
+.srank sup{font-size:10px;font-weight:900;line-height:1;align-self:flex-start;margin-left:-1px;color:#6a3fb0;font-family:sans-serif;letter-spacing:-1px}
+.srank.sr-mk sup{color:#d0407f}.srank.sr-mg sup{color:#a87a0c}
+.srank.lg{margin-left:6px}
+.srank.lg img{width:52px;height:52px;margin:-8px -4px}
+.srank.lg sup{font-size:15px}
+.srank.none{min-width:1.7em;height:1.45em;justify-content:center;border-radius:5px;font-size:11px;color:var(--muted);border:1px dashed var(--line);padding:0 3px;box-sizing:border-box}
+.srank.lg.none{font-size:16px}
+.srank.est img{opacity:.8}
+.srank.est::after{content:"";position:absolute;left:2px;right:2px;bottom:-5px;border-bottom:1.5px dotted rgba(0,0,0,.45)}
+.srank.lg.est::after{bottom:-9px}
+.rkline{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:4px;flex-wrap:wrap}.rkline .srank{margin-left:0}
+.rkbox{margin-top:10px;padding:6px 10px;border:1px solid var(--line);border-radius:10px}.rkbox summary{cursor:pointer;font-weight:700;font-size:13px}

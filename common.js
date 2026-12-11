@@ -4,10 +4,10 @@
 const APP = 'taiko-score', SCHEMA = 2;
 const API_URL = (window.TAIKO_API_URL || '').trim();
 /** 必要なサーバー（GAS）のバージョン。Code.gs の SERVER_VERSION と合わせる */
-const REQUIRED_SERVER = '2.11.3';
+const REQUIRED_SERVER = '2.12';
 /** 端末が読めるデータの段階。新しい種類のデータ（例：外伝）を読めるようになったら1つ増やす。
  *  増えたら次の同期で全件を受け取り直す（古い版のときに読み飛ばしたデータは差分同期では二度と届かないため） */
-const DATA_LEVEL = 3;
+const DATA_LEVEL = 4;
 /** Code.gs と同じ値：大会終了から結果確定までの時間／プレイヤーが削除記録を復元できる日数／日時ずれの警告基準 */
 const CLOSE_HOURS = 18, RESTORE_DAYS = 14, GAP_HOURS = 72;
 const HOUR_MS = 3600000, DAY_MS = 86400000;
@@ -60,6 +60,48 @@ const isYmd = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 /* ----- スコア計算（AC16ニジイロ以降） -----
    スコア = 初項×良 + floor(初項÷2÷10)×10×可 + 100×連打 */
 function calcScore(shoko, good, ok, roll) { return shoko * good + Math.floor(shoko / 20) * 10 * ok + 100 * roll; }
+
+/* ===== スコアランク（v2.15） =====
+ *  極スコアを100%として、雅・粋は極スコアに対する割合。ちょうどの点数はその段階に入る。
+ *  雅紫・雅桃・雅金には、上位を細かく分けた「+」「++」を付ける（このアプリ独自）。
+ *  極スコア：登録した値 → なければ 初項×最大コンボ数＋（風船・くすだまの理論打数＋黄色連打の必要打数）×100 で計算（推定）
+ *  → どちらも分からなければ算出不可（ランクを表示しない） */
+const SCORE_RANKS = [
+  { k: 'kw', name: '極', p: 1 },
+  { k: 'mp', name: '雅', col: '紫', plus: '++', p: 0.99 }, { k: 'mp', name: '雅', col: '紫', plus: '+', p: 0.975 }, { k: 'mp', name: '雅', col: '紫', p: 0.95 },
+  { k: 'mk', name: '雅', col: '桃', plus: '+', p: 0.925 }, { k: 'mk', name: '雅', col: '桃', p: 0.90 },
+  { k: 'mg', name: '雅', col: '金', plus: '+', p: 0.875 }, { k: 'mg', name: '雅', col: '金', p: 0.80 },
+  { k: 'is', name: '粋', col: '銀', p: 0.70 }, { k: 'id', name: '粋', col: '銅', p: 0.60 }, { k: 'iw', name: '粋', col: '白', p: 0.50 }
+];
+/** 極スコア { score, est }（est＝計算で求めた推定値）。算出できなければ null */
+function kiwamiOf(s) {
+  if (!s) return null;
+  if (s.kiwami > 0) return { score: s.kiwami, est: false };
+  if (s.balloon != null && s.rollHits != null && s.shoko && s.maxCombo) return { score: s.shoko * s.maxCombo + (s.balloon + s.rollHits) * 100, est: true };
+  return null;
+}
+/** スコアランク：段階（SCORE_RANKS の要素。50%未満は { none:true }）。極スコアが分からなければ null */
+function scoreRank(s, score) {
+  const kw = kiwamiOf(s); if (!kw || score == null) return null;
+  // 割合の比較は整数で行う（0.975 などの小数の誤差を避ける）
+  const r = SCORE_RANKS.find(x => score * 1000 >= kw.score * Math.round(x.p * 1000));
+  return r ? Object.assign({ kw: kw.score, est: kw.est }, r) : { none: true, kw: kw.score, est: kw.est };
+}
+const rankLabel = r => !r ? '' : r.none ? 'なし' : r.name + (r.col || '') + (r.plus || '');
+/** ランクのバッジ（算出不可なら空） */
+function rankBadge(s, score, big) {
+  const r = scoreRank(s, score); if (!r) return '';
+  const t = `スコアランク：${rankLabel(r)}（極スコア ${fmtN(r.kw)}${r.est ? '・推定' : ''}）`;
+  if (r.none) return `<span class="srank none${big ? ' lg' : ''}" title="${t}">－</span>`;
+  return `<span class="srank sr-${r.k}${r.est ? ' est' : ''}${big ? ' lg' : ''}" title="${t}"><img src="img/rank/${r.k}${r.plus === '++' ? 2 : r.plus === '+' ? 1 : ''}.png" alt="${rankLabel(r)}"></span>`;
+}
+/** 次の段階までの点数（極なら null） */
+function rankNext(s, score) {
+  const r = scoreRank(s, score); if (!r || r.k === 'kw') return null;
+  const i = r.none ? SCORE_RANKS.length : SCORE_RANKS.indexOf(SCORE_RANKS.find(x => x.p === r.p && x.k === r.k && x.plus === r.plus));
+  const nx = SCORE_RANKS[i - 1]; if (!nx) return null;
+  return { rank: nx, need: Math.ceil(r.kw * Math.round(nx.p * 1000) / 1000) - score };
+}
 
 /* ----- コース・難易度の表記 ----- */
 const courseIdx = c => COURSE_ORDER.indexOf(c);
@@ -556,6 +598,7 @@ function mcPanelHtml(st) {
         <div><label>初項（良1回の点）</label><input id="mcShoko" type="number" inputmode="numeric" min="0" value="${esc(d.shoko ?? '')}" placeholder="不明なら空欄"></div>
       </div>
       ${brEditorHtml({ branch: d.br })}
+      ${rankFieldsHtml(d.rk, 'mc')}
       ${st.links ? urlField('mcWiki', '攻略wikiのURL（任意・https://〜）', d.wikiUrl) + urlField('mcVideo', 'プレイ動画のURL（任意・https://〜）', d.videoUrl) : ''}
     </div>
     ${lv ? `<div class="mcbtns"><button type="button" class="btn sub small" id="mcClear">${esc(COURSES[c])}の入力を消す</button></div>` : '<div class="muted" style="margin-top:6px">★を選ぶと、このコースも一緒に登録します。</div>'}
@@ -610,6 +653,7 @@ function mcBind(st, box, onChange) {
   box.querySelectorAll('input[name=mcTag]').forEach(r => r.onchange = () => { d().tag = r.value; });
   [['#mcCombo', 'maxCombo'], ['#mcShoko', 'shoko'], ['#mcWiki', 'wikiUrl'], ['#mcVideo', 'videoUrl']].forEach(([sel, k]) => { const el = q(sel); if (el) el.oninput = () => { d()[k] = el.value; }; });
   if (st.links) bindUrlFields(box);
+  ['mcKiwami', 'mcBalloon', 'mcRoll'].forEach(id => { const el = q('#' + id); if (el) el.oninput = () => { d().rk = rankFieldsRead('mc'); }; });
   // 分岐の入力：タブの表示は文字だけ書き換える（タブを作り直すと、入力欄から離れた瞬間のタブのクリックが消えるため）
   if (q('#brOn')) brEditorBind('mcLevel', 'mcCombo', raw => { if (!st.data[c] && !raw._on) return; d().br = raw; d().maxCombo = q('#mcCombo').value;
     const sm = box.querySelector(`[data-mct="${c}"] small`); if (sm) sm.textContent = mcTabLabel(st, c); });
@@ -641,7 +685,8 @@ function mcCollect(st) {
     const wikiUrl = String(d.wikiUrl || '').trim(), videoUrl = String(d.videoUrl || '').trim();
     if ((wikiUrl && !isHttps(wikiUrl)) || (videoUrl && !isHttps(videoUrl))) errs.push(`${COURSES[c]}：URLは https:// で始まるものを入力してください。`);
     if (shoko != null && shoko % 10 !== 0) warn.push(`${COURSES[c]}の初項（${shoko}）が10点単位ではありません。`);
-    list.push({ course: c, level, subLevel: subLevel || (branch && branch.sub && branch.sub[['m', 'e', 'n'].find(k => branch.sub[k])]) || null, maxCombo, shoko, wikiUrl, videoUrl, branch });
+    const rk = d.rk || {};
+    list.push({ course: c, kiwami: rk.kiwami || null, balloon: rk.balloon ?? null, rollHits: rk.rollHits ?? null, level, subLevel: subLevel || (branch && branch.sub && branch.sub[['m', 'e', 'n'].find(k => branch.sub[k])]) || null, maxCombo, shoko, wikiUrl, videoUrl, branch });
   });
   return { list, warn, errs };
 }
@@ -695,6 +740,20 @@ function pickChart(curId, onPick, songs, opts) {
     m.querySelectorAll('[data-pkc]').forEach(x => x.classList.toggle('sub', x.dataset.pkc !== pickSt.course)); show(); });
   m.querySelector('#pklv').onchange = e => { pickSt.lv = e.target.value; show(); };
   show(); q.focus(); q.select();
+}
+
+/* ----- スコアランク用の入力欄（極スコア・風船の理論打数・黄色連打の必要打数。すべて任意） ----- */
+function rankFieldsHtml(s, pre) {
+  pre = pre || 's'; const v = k => s && s[k] != null && s[k] !== '' ? esc(s[k]) : '';
+  return `<details class="rkbox"${s && (s.kiwami || s.balloon != null || s.rollHits != null) ? ' open' : ''}><summary>スコアランク用のデータ（任意）</summary>
+    <div class="muted" style="font-size:12px">極スコアがあればそれを使います。空欄なら「初項×最大コンボ数＋（風船・くすだまの理論打数＋黄色連打の必要打数）×100」で計算します（どちらかが空欄ならランクは出しません。風船・連打がない譜面は 0）。値は Wiki の極スコア表で確認できます。</div>
+    <div class="grid2"><div><label>極スコア</label><input id="${pre}Kiwami" type="number" inputmode="numeric" min="0" value="${v('kiwami')}" placeholder="例：1003700"></div>
+      <div><label>風船・くすだまの理論打数</label><input id="${pre}Balloon" type="number" inputmode="numeric" min="0" value="${v('balloon')}" placeholder="なしは 0"></div>
+      <div><label>黄色連打の必要打数</label><input id="${pre}Roll" type="number" inputmode="numeric" min="0" value="${v('rollHits')}" placeholder="なしは 0"></div></div></details>`;
+}
+function rankFieldsRead(pre) {
+  pre = pre || 's'; const n = id => { const el = document.getElementById(pre + id); if (!el || el.value.trim() === '') return null; const x = Math.round(Number(el.value)); return isFinite(x) && x >= 0 ? x : null; };
+  return { kiwami: n('Kiwami') || null, balloon: n('Balloon'), rollHits: n('Roll') };
 }
 
 /* ----- 譜面分岐の入力欄（楽曲の「難易度を編集」画面。管理画面・プレイヤー画面で共通） ----- */
