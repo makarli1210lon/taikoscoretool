@@ -71,7 +71,7 @@ function normSong(s) {
     createdAt: s.createdAt || isoLocal(), updatedAt: s.updatedAt || isoLocal(), deleted: !!s.deleted, _sv: s._sv || null,
     branch: normBranch(s.branch, level), removed: !!s.removed, removedDate: s.removed && isYmd(s.removedDate) ? s.removedDate : '', reading: String(s.reading || '').slice(0, 100),
     kiwami: s.kiwami > 0 ? Math.round(s.kiwami) : null, balloon: s.balloon != null && s.balloon !== '' ? Number(s.balloon) : null,
-    rollHits: s.rollHits != null && s.rollHits !== '' ? Number(s.rollHits) : null };
+    rollSec: s.rollSec != null && s.rollSec !== '' && isFinite(Number(s.rollSec)) ? Number(s.rollSec) : null };
 }
 function normRec(r) {
   if (!r || typeof r !== 'object' || !r.id) return null;
@@ -325,7 +325,7 @@ function compressImage(file) {
 const songPayload = s => ({ id: s.id, title: s.title, genre: s.genre, course: s.course, level: s.level, subLevel: s.subLevel,
   maxCombo: s.maxCombo, shoko: s.shoko, composer: s.composer, addedDate: s.addedDate, createdAt: s.createdAt, updatedAt: s.updatedAt, deleted: s.deleted,
   branch: s.branch || null, removed: !!s.removed, removedDate: s.removedDate || '', reading: s.reading || '',
-  kiwami: s.kiwami ?? null, balloon: s.balloon ?? null, rollHits: s.rollHits ?? null });
+  kiwami: s.kiwami ?? null, balloon: s.balloon ?? null, rollSec: s.rollSec ?? null });
 const recPayload = r => ({ id: r.id, songId: r.songId, good: r.good, ok: r.ok, bad: r.bad, roll: r.roll, score: r.score, scoreSource: r.scoreSource,
   mismatch: r.mismatch, playedAt: r.playedAt, createdAt: r.createdAt, updatedAt: r.updatedAt, deleted: r.deleted, deletedAt: r.deletedAt });
 
@@ -1185,6 +1185,7 @@ function viewChart(id) {
   ${incDanToggle(id)}
   <div class="card prscore">${crownHtml(x ? x.crown : 'none').replace('crown ', 'crown xl ')}
     <div><div class="muted">自己ベスト</div><div class="prnum">${b ? fmtN(b.score) : '—'}</div></div></div>
+  ${b ? rankPanelHtml(s, b.score) : ''}
   ${x ? body : `<div class="card muted">まだこの譜面の記録はありません。<button class="btn" id="playThis">この譜面を記録する</button></div>`}`;
   $('#back').onclick = recBack;
   if ($('#allBtn')) $('#allBtn').onclick = () => recPush({ t: 'all', chart: id });
@@ -1222,13 +1223,13 @@ function playBody(r, embedded) {
   const jr = (cls, label, n, p) => `<div class="jr"><span class="jl ${cls}">${label}</span><span class="jn num">${n}</span><span class="jp num${p === '---' ? ' na' : ''}">${p}</span></div>`;
   return `<div class="prmid">
     <div class="card prscore">${crownHtml(crownOf(r, s)).replace('crown ', 'crown xl ')}
-      <div><div class="prnum">${fmtN(r.score)}${rankBadge(s, r.score, true)}</div>${(() => { const rk = scoreRank(s, r.score), nx = rankNext(s, r.score);
-        return rk ? `<div class="rkline muted">${esc(rankLabel(rk))}${nx ? `・${esc(rankLabel(nx.rank))}まであと ${fmtN(nx.need)}点` : ''}${rk.est ? '（極スコアは推定）' : ''}</div>` : ''; })()}${diffHtml(r)}</div></div>
+      <div><div class="prnum">${fmtN(r.score)}</div>${diffHtml(r)}</div></div>
     <div class="prside">
       <div class="prdate">${fmtDate(r.playedAt)}<div>${brTag(s, r.good + r.ok + r.bad)}${badges}</div>
         ${st === 'rejected' ? `<div class="muted" style="color:var(--danger)">却下理由：${esc(r.rejectReason || '（未記入）')}</div>` : ''}</div>
       ${photo}
     </div></div>
+  ${embedded ? '' : rankPanelHtml(s, r.score)}
   <div class="card prjudge">
     ${jr('j-good', '良', r.good, pctStr(r.good, total))}${jr('j-ok', '可', r.ok, pctStr(r.ok, total))}${jr('j-bad', '不可', r.bad, pctStr(r.bad, total))}${jr('j-roll', '連打数', r.roll, '---')}
   </div>
@@ -1461,7 +1462,7 @@ function saveMultiCharts(f) {
   if (warn.length && !confirm(warn.join('\n') + '\nこのまま保存しますか？')) return;
   if (list.length > 1 && !confirm(`「${title}」に次の${list.length}譜面を追加します。\n${mcSummary(list)}`)) return;
   const now = isoLocal();
-  list.forEach(x => db.songs.push({ id: newSongId(), title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, kiwami: x.kiwami, balloon: x.balloon, rollHits: x.rollHits,
+  list.forEach(x => db.songs.push({ id: newSongId(), title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, kiwami: x.kiwami, balloon: x.balloon, rollSec: x.rollSec,
     updatedAt: now, wikiUrl: '', videoUrl: '', createdBy: me(), createdAt: now, deleted: false, _sv: null }));
   save(); toast(`${list.length}譜面を追加しました`); closeForm(title); scheduleSync();
 }

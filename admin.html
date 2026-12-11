@@ -737,7 +737,7 @@ function bindSongMultiForm(f) {
     const now = isoLocal();
     // IDはコースごとに一度だけ決める（2回送られても同じ譜面の上書きになる）
     await saveSongs(list.map(x => ({ id: f.newIds[x.course] || (f.newIds[x.course] = newSongId()), createdAt: now, deleted: false,
-      title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, kiwami: x.kiwami, balloon: x.balloon, rollHits: x.rollHits, wikiUrl: x.wikiUrl, videoUrl: x.videoUrl, updatedAt: now })));
+      title, genre, ...info, course: x.course, level: x.level, subLevel: x.subLevel, maxCombo: x.maxCombo, shoko: x.shoko, branch: x.branch || null, kiwami: x.kiwami, balloon: x.balloon, rollSec: x.rollSec, wikiUrl: x.wikiUrl, videoUrl: x.videoUrl, updatedAt: now })));
   };
 }
 function bindSongForm(f) {
