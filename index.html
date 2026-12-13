@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#d9442b">
 <title>太鼓スコア記録</title>
-<link rel="stylesheet" href="style.css?v=2.18">
+<link rel="stylesheet" href="style.css?v=2.19">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,15 +22,15 @@
   <button data-v="mydata"><span class="ic">👤</span>マイデータ</button>
 </nav>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=2.18"></script>
-<script src="common.js?v=2.18"></script>
-<script src="dan.js?v=2.18"></script>
-<script src="dan-gauge.js?v=2.18"></script>
-<script src="dan-view.js?v=2.18"></script>
-<script src="cal.js?v=2.18"></script>
-<script src="graph.js?v=2.18"></script>
-<script src="dan-snap.js?v=2.18"></script>
-<script src="dan-img.js?v=2.18"></script>
+<script src="config.js?v=2.19"></script>
+<script src="common.js?v=2.19"></script>
+<script src="dan.js?v=2.19"></script>
+<script src="dan-gauge.js?v=2.19"></script>
+<script src="dan-view.js?v=2.19"></script>
+<script src="cal.js?v=2.19"></script>
+<script src="graph.js?v=2.19"></script>
+<script src="dan-snap.js?v=2.19"></script>
+<script src="dan-img.js?v=2.19"></script>
 <script>
 'use strict';
 /* ===================== データ ===================== */
@@ -855,20 +855,22 @@ function chartStatsCalc() {
   for (const r of danSt.incDan ? activeRecs().concat(danVirtualRecs()) : activeRecs()) {
     if (!r.songId) continue;
     let x = m.get(r.songId);
-    if (!x) { x = { recs: [], best: null, bestRec: null, crown: 'none', last: 0 }; m.set(r.songId, x); }
+    if (!x) { x = { recs: [], best: null, bestRec: null, crown: 'none', last: 0, fcRec: null }; m.set(r.songId, x); }
     const s = getSong(r.songId);
     const add = (x, c) => {
       x.recs.push(r);
       if (r.score != null && (x.best == null || r.score > x.best || (r.score === x.best && ts(r.playedAt) < ts(x.bestRec.playedAt)))) { x.best = r.score; x.bestRec = r; }
       if (CROWN_RANK[c] > CROWN_RANK[x.crown]) x.crown = c;
       x.last = Math.max(x.last, ts(r.playedAt));
+      // フルコンボ以上で最もスコアが高かったプレイ（難易度から検索の「可」の列）
+      if (CROWN_RANK[c] >= CROWN_RANK.fc && r.score != null && (!x.fcRec || r.score > x.fcRec.score || (r.score === x.fcRec.score && ts(r.playedAt) < ts(x.fcRec.playedAt)))) x.fcRec = r;
     };
     const c = crownOf(r, s);
     add(x, c);   // 全体（混在・判別できないプレイも含む）
     // 譜面ごとに記録を分ける設定の分岐曲：判別できた譜面の記録にも入れる（x.br.m など）
     const sp = brSplit(s);
     if (sp.length) { const k = brDetect(s, r.good + r.ok + r.bad);
-      if (sp.includes(k)) { x.br = x.br || {}; x.br[k] = x.br[k] || { recs: [], best: null, bestRec: null, crown: 'none', last: 0 }; add(x.br[k], c); } }
+      if (sp.includes(k)) { x.br = x.br || {}; x.br[k] = x.br[k] || { recs: [], best: null, bestRec: null, crown: 'none', last: 0, fcRec: null }; add(x.br[k], c); } }
   }
   return m;
 }
@@ -1056,7 +1058,8 @@ function renderSongSearch() {
 }
 
 /* ----- 難易度から検索（1譜面1行の表） ----- */
-const DIFF_COLS = [['title', '楽曲名'], ['course', 'コース'], ['level', '★'], ['crown', '王冠'], ['score', 'スコア']];
+// 列：曲名｜コース・難易度・王冠・ランク・スコア｜プレイ回数・可・最終プレイ（g＝区切りの始まり）
+const DIFF_COLS = [['title', '曲名'], ['course', 'コース', 'g'], ['level', '難易度'], ['crown', '王冠'], ['rank', 'ランク'], ['score', 'スコア'], ['plays', '回数', 'g'], ['ok', '可'], ['last', '最終プレイ']];
 function viewDiffSearch() {
   const o = state.rec.diff;
   const box = (name, set, entries) => `<div class="chks">${entries.map(([v, l]) => `<label><input type="checkbox" data-f="${name}" value="${v}"${set.has(name === 'levels' ? Number(v) : v) ? ' checked' : ''}> ${l}</label>`).join('')}
@@ -1094,25 +1097,30 @@ function renderDiffList() {
     .filter(({ s }) => !t || songMatch({ title: s.title, composer: (gm.get(s.title) || {}).composer, reading: (gm.get(s.title) || {}).reading }, searchKey(t)));
   // 並べ替え：同じ列を押すたびに 昇順 → 降順 → 解除
   const tierRank = s => s.subLevel ? TIERS.length - TIERS.indexOf(s.subLevel.tier) : 0; // SS が最も高い
+  const ratio = r => { if (!r.x || r.x.best == null) return -1; const k = kiwamiOf(r.s); return k ? r.x.best / k.score : -0.5; };
   const key = {
     title: r => r.s.title, course: r => courseIdx(r.s.course), level: r => r.s.level * 100 + tierRank(r.s),
-    crown: r => r.x ? CROWN_RANK[r.x.crown] : -1, score: r => r.x && r.x.best != null ? r.x.best : -1
+    crown: r => r.x ? CROWN_RANK[r.x.crown] : -1, rank: ratio, score: r => r.x && r.x.best != null ? r.x.best : -1,
+    plays: r => r.x ? r.x.recs.length : 0, ok: r => r.x && r.x.fcRec ? r.x.fcRec.ok : 1e9, last: r => r.x ? r.x.last : 0
   }[o.sort];
   const base = (a, b) => a.s.title.localeCompare(b.s.title, 'ja') || courseIdx(a.s.course) - courseIdx(b.s.course);
   rows.sort(key ? (a, b) => { const ka = key(a), kb = key(b); const c = typeof ka === 'string' ? ka.localeCompare(kb, 'ja') : ka - kb; return c * o.dir || base(a, b); } : base);
   const page = Math.min(o.page, Math.max(1, Math.ceil(rows.length / PAGE)));
   const mark = k => o.sort === k ? (o.dir > 0 ? ' ▲' : ' ▼') : '';
   $('#dList').innerHTML = `<div class="card"><h2>${rows.length}譜面</h2>
-    <div class="dtbl">
-      <div class="drow dhead">${DIFF_COLS.map(([k, l]) => `<button type="button" data-sort="${k}" class="dh-${k}${o.sort === k ? ' on' : ''}">${l}${mark(k)}</button>`).join('')}</div>
-      ${rows.slice((page - 1) * PAGE, page * PAGE).map(({ s, x, k }) => `<button type="button" class="drow${rmCls(gm.get(s.title))}" data-chart="${esc(s.id)}"${k ? ` data-br="${k}"` : ''}${gcStyle((gm.get(s.title) || {}).genre || s.genre)}>
-        <span class="dt">${esc(s.title)}${k ? `<span class="brtag br-${k}" title="${BR_NAMES[k]}譜面">${BR_SHORT[k]}</span>` : ''}</span>
-        <span class="dc cc-${s.course}">${cicon(s.course)}</span>
-        <span class="dl"><b>★${s.level}</b>${s.subLevel ? `<small>${esc(subShort(s))}</small>` : ''}</span>
-        <span class="dk">${crownHtml(x ? x.crown : 'none')}</span>
-        <span class="ds num">${rankSlot(s, x && x.best)}${x && x.best != null ? fmtN(x.best) : '—'}</span>
-        <span class="dg">›</span></button>`).join('')}
-    </div>
+    <div class="dscroll"><table class="dtab">
+      <thead><tr>${DIFF_COLS.map(([k, l, g]) => `<th class="dh-${k}${g ? ' g' : ''}"><button type="button" data-sort="${k}"${o.sort === k ? ' class="on"' : ''}>${l}${mark(k)}</button></th>`).join('')}</tr></thead>
+      <tbody>${rows.slice((page - 1) * PAGE, page * PAGE).map(({ s, x, k }) => `<tr class="${rmCls(gm.get(s.title)).trim()}" data-chart="${esc(s.id)}"${k ? ` data-br="${k}"` : ''}${gcStyle((gm.get(s.title) || {}).genre || s.genre)}>
+        <td class="dh-title"><span class="dtw"><span class="dtn" title="${esc(s.title)}">${esc(s.title)}</span>${k ? `<span class="brtag br-${k}" title="${BR_NAMES[k]}譜面">${BR_SHORT[k]}</span>` : ''}</span></td>
+        <td class="dh-course g cc-${s.course}">${cicon(s.course)}</td>
+        <td class="dh-level"><b>★${s.level}</b>${s.subLevel ? `<small>${esc(subShort(s))}</small>` : ''}</td>
+        <td class="dh-crown">${crownHtml(x ? x.crown : 'none')}</td>
+        <td class="dh-rank">${x && x.best != null ? rankBadge(s, x.best) : ''}</td>
+        <td class="dh-score num">${x && x.best != null ? fmtN(x.best) : '—'}</td>
+        <td class="dh-plays g num">${x ? x.recs.length : 0}</td>
+        <td class="dh-ok num">${x && x.fcRec ? x.fcRec.ok : '—'}</td>
+        <td class="dh-last num">${x && x.last ? fmtDateOnly(x.last) : '—'}</td></tr>`).join('')}</tbody>
+    </table></div>
     ${rows.length ? '' : '<div class="muted" style="margin-top:8px">該当する譜面がありません。</div>'}
     ${pager(rows.length, page, 'diff')}</div>`;
   document.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => {
@@ -1120,7 +1128,7 @@ function renderDiffList() {
     if (o.sort !== k) { o.sort = k; o.dir = 1; } else if (o.dir === 1) o.dir = -1; else { o.sort = null; o.dir = 1; }
     o.page = 1; renderDiffList();
   });
-  document.querySelectorAll('.drow[data-chart]').forEach(b => b.onclick = () => { if (b.dataset.br) grSt.br[b.dataset.chart] = b.dataset.br; recPush({ t: 'chart', id: b.dataset.chart }); });
+  document.querySelectorAll('.dtab tr[data-chart]').forEach(b => b.onclick = () => { if (b.dataset.br) grSt.br[b.dataset.chart] = b.dataset.br; recPush({ t: 'chart', id: b.dataset.chart }); });
   bindPager((k, p) => { state.rec.diff.page = p; renderDiffList(); });
 }
 

@@ -845,3 +845,30 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .rkplus{font-size:.55em;font-weight:900;vertical-align:.75em;line-height:0;margin-left:1px}
 .rkp-ic.none{display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:var(--muted);width:64px;height:52px}
 .rkp-ic.none.sm{font-size:18px;width:36px;height:30px}
+
+/* 難易度から検索：横にスクロールできる表（曲名の列は左に固定） */
+.dscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;margin:0 -2px}
+.dtab{border-collapse:separate;border-spacing:0;width:100%;min-width:max-content;font-size:13px}
+.dtab th,.dtab td{padding:6px 7px;border-top:1px solid var(--line);white-space:nowrap;vertical-align:middle;background:var(--card)}
+.dtab thead th{border-top:0;background:var(--soft);position:sticky;top:0}
+.dtab th button{font:inherit;font-size:11px;font-weight:700;color:var(--muted);background:none;border:0;padding:2px 0;cursor:pointer;white-space:nowrap}
+.dtab th button.on{color:var(--accent)}
+.dtab .g{border-left:2px solid var(--line)}
+.dtab td.dh-title,.dtab th.dh-title{position:sticky;left:0;z-index:2;box-shadow:2px 0 4px -2px rgba(0,0,0,.18)}
+.dtab thead th.dh-title{z-index:3}
+.dtab td.dh-title{border-left:5px solid var(--gc,transparent);padding-left:7px}
+.dtw{display:flex;align-items:center;gap:3px;width:8.6em;max-width:36vw;min-width:6.5em}
+.dtn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.dtab .dh-course{text-align:center}
+.dtab td.dh-level{line-height:1.15}
+.dtab td.dh-level b{display:block;font-size:13px}.dtab td.dh-level small{display:block;font-size:10px;color:var(--muted)}
+.dtab .dh-crown,.dtab .dh-rank{text-align:center}
+.dtab td.dh-rank .srank{margin:0}
+.dtab .dh-score,.dtab .dh-plays,.dtab .dh-ok{text-align:right}
+.dtab td.dh-score{font-weight:700}
+.dtab .dh-last{text-align:right;color:var(--muted)}
+.dtab td.dh-last{font-size:12px}
+.dtab tbody tr{cursor:pointer}
+.dtab tbody tr:hover td{background:var(--soft)}
+.dtab tr.rmsong td.dh-title .dtn{color:var(--muted);text-decoration:line-through}
+.dtab th.dh-title{text-align:left}
