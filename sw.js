@@ -2,7 +2,7 @@
    ・通信できるときは常に最新のファイルを取得し、端末に保存し直す（更新はすぐ反映される）
    ・通信できない／4秒以内に応答がないときは、保存しておいたファイルで表示する
    ・サーバー（Google Apps Script）への送信はここでは扱わない（同じサイト内のファイルだけが対象） */
-const CACHE = 'taiko-score-v2.76';
+const CACHE = 'taiko-score-v2.77';
 const FILES = ['./', './index.html', './common.js', './dan.js', './dan-gauge.js', './dan-view.js', './cal.js', './graph.js', './dan-snap.js', './dan-img.js', './style.css', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './fonts/dan-brush.woff2', './fonts/dimg-latin.woff2',
   ...['gold', 'silver', 'normal', 'gaiden'].map(k => `./img/bg/dan_${k}.webp`),
@@ -13,7 +13,8 @@ const FILES = ['./', './index.html', './common.js', './dan.js', './dan-gauge.js'
   ...['none', 'clear', 'fc', 'ap'].map(k => `./img/crown-${k}.svg`)];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // ブラウザに残った古いファイルを使わないよう、必ずサーバーから取り直す
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('taiko-score-') && k !== CACHE).map(k => caches.delete(k))))
@@ -24,7 +25,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const net = fetch(req).then(res => { if (res && res.ok) cache.put(req, res.clone()); return res; });
+    // 画面のファイル（index.html）と部品（common.js など）の版がずれないよう、ブラウザの一時保存を使わずに確認する
+    const net = (req.mode === 'navigate' ? fetch(req) : fetch(req, { cache: 'no-cache' })).then(res => { if (res && res.ok) cache.put(req, res.clone()); return res; });
     const timeout = new Promise(r => setTimeout(r, 4000));
     try {
       const res = await Promise.race([net, timeout]);
