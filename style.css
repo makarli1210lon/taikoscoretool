@@ -211,7 +211,7 @@ canvas.preview{width:100%;height:auto;border-radius:8px;border:1px solid var(--l
 .dc{text-align:center}
 .dl{display:flex;flex-direction:column;line-height:1.15}
 .dl b{font-size:13px}.dl small{font-size:10px;color:var(--muted)}
-.dk{text-align:right}.ds{text-align:right;font-weight:700}.dg{color:var(--muted)}
+.dk{text-align:right}.ds{text-align:right;font-weight:700;display:flex;align-items:center;justify-content:flex-end;white-space:nowrap}.dg{color:var(--muted)}
 .chks{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
 .chks label{display:flex;align-items:center;gap:4px;margin:0;font-size:14px;color:var(--text)}
 .chks input{width:auto;margin:0}
@@ -802,7 +802,8 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .brbox .hidden{display:none}
 
 /* ===== v2.15：スコアランク ===== */
-.srank{display:inline-flex;align-items:center;margin-left:4px;vertical-align:middle;line-height:1;position:relative}
+.srank{display:inline-flex;align-items:center;margin:0 4px 0 2px;vertical-align:middle;line-height:1;position:relative;flex:none}
+.srank.blank{width:24px;height:1px}
 .srank img{width:28px;height:28px;display:block;margin:-5px -2px}
 .srank sup{font-size:10px;font-weight:900;line-height:1;align-self:flex-start;margin-left:-1px;color:#6a3fb0;font-family:sans-serif;letter-spacing:-1px}
 .srank.sr-mk sup{color:#d0407f}.srank.sr-mg sup{color:#a87a0c}

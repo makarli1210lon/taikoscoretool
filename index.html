@@ -936,7 +936,7 @@ function recItem(r, compact) {
     (r._sv !== r.updatedAt ? '<span class="badge b-warn">未送信</span>' : '');
   return `<div class="item tap" data-play="${esc(r.id)}">
     <div class="row between" style="flex-wrap:nowrap"><strong style="min-width:0"${compact ? ' class="num"' : ''}>${compact ? fmtDate(r.playedAt) : (s ? cicon(s.course) + ' ' : '') + esc(songName(s))}</strong>
-      <span class="num" style="font-weight:800;white-space:nowrap">${brTag(s, r.good + r.ok + r.bad)}${crownHtml(crownOf(r, s))} ${fmtN(r.score)}${rankBadge(s, r.score)}</span></div>
+      <span class="num" style="font-weight:800;white-space:nowrap">${brTag(s, r.good + r.ok + r.bad)}${crownHtml(crownOf(r, s))}${rankSlot(s, r.score)}${fmtN(r.score)}</span></div>
     <div class="muted num">${compact ? '' : fmtDate(r.playedAt) + '　'}<span class="j-good">良${r.good}</span> <span class="j-ok">可${r.ok}</span> <span class="j-bad">不可${r.bad}</span> <span class="j-roll">連打${r.roll}</span></div>
     <div class="row between" style="margin-top:4px;flex-wrap:nowrap"><div>${badges}</div><button class="btn sub small" data-play="${esc(r.id)}">詳細</button></div></div>`;
 }
@@ -1019,7 +1019,7 @@ function brSmallRows(c, x, noSub) {
   const sp = brSplit(c); if (!sp.length) return '';
   return `<div class="brsmall">${sp.map(k => { const y = x && x.br && x.br[k], sl = noSub ? '' : brSubLabel(c, k);
     return `<div class="brs"><span class="brtag br-${k}">${BR_SHORT[k]}</span><span class="bn">${BR_NAMES[k]}譜面${sl ? `<small>${esc(sl)}</small>` : ''}</span>
-      ${crownHtml(y ? y.crown : 'none')}<span class="bs num">${y && y.best != null ? fmtN(y.best) : '—'}</span>${y && y.best != null ? rankBadge(c, y.best) : ''}</div>`; }).join('')}</div>`;
+      ${crownHtml(y ? y.crown : 'none')}${rankSlot(c, y && y.best)}<span class="bs num">${y && y.best != null ? fmtN(y.best) : '—'}</span></div>`; }).join('')}</div>`;
 }
 /* ----- 楽曲を検索 ----- */
 function viewSongSearch() {
@@ -1047,7 +1047,7 @@ function renderSongSearch() {
         <div class="ss">${genreTag(g.genre)}${rmTag(g)}${g.addedDate ? `<span class="meta">${fmtYmd(g.addedDate)} 追加</span>` : ''}</div></div>
       <div class="srows">${charts.map(c => { const x = stats.get(c.id);
         return `<button type="button" class="srow cc-${c.course}" data-chart="${esc(c.id)}">${cicon(c.course)}
-          ${crownHtml(x ? x.crown : 'none')}<span class="sb">${x && x.best != null ? fmtN(x.best) + rankBadge(c, x.best) : '<span class="none">記録なし</span>'}</span>
+          ${crownHtml(x ? x.crown : 'none')}${rankSlot(c, x && x.best)}<span class="sb">${x && x.best != null ? fmtN(x.best) : '<span class="none">記録なし</span>'}</span>
           <span class="sn">${x ? `${x.recs.length}回` : ''}</span></button>${brSmallRows(c, x)}`; }).join('')}</div></div>`).join('')}</div>`
       : '<div class="muted">該当する楽曲がありません。</div>'}
     ${pager(gs.length, page, 'song')}</div>`;
@@ -1110,7 +1110,7 @@ function renderDiffList() {
         <span class="dc cc-${s.course}">${cicon(s.course)}</span>
         <span class="dl"><b>★${s.level}</b>${s.subLevel ? `<small>${esc(subShort(s))}</small>` : ''}</span>
         <span class="dk">${crownHtml(x ? x.crown : 'none')}</span>
-        <span class="ds num">${x && x.best != null ? fmtN(x.best) + rankBadge(s, x.best) : '—'}</span>
+        <span class="ds num">${rankSlot(s, x && x.best)}${x && x.best != null ? fmtN(x.best) : '—'}</span>
         <span class="dg">›</span></button>`).join('')}
     </div>
     ${rows.length ? '' : '<div class="muted" style="margin-top:8px">該当する譜面がありません。</div>'}
@@ -1332,7 +1332,7 @@ function viewSongDetail() {
         <div class="cs">${esc(lvLabel(c))}　/　${brOf(c) ? `${notesText(c)}コンボ` : `${c.maxCombo ?? '---'}コンボ`}</div>
         ${brForced(c) ? `<div class="cs brinfo">譜面分岐：強制（${esc(brPathText(c))}）</div>` : ''}
         ${brOf(c) ? `<div class="cs brinfo">譜面分岐${c.branch.type === 'b' ? '（分岐し続ける）' : ''}：${brList(c).map(k => `<div class="bri"><span class="brtag br-${k}">${BR_SHORT[k]}</span>${c.branch[k]}${brSubLabel(c, k) ? `<small>（${esc(brSubLabel(c, k))}）</small>` : ''}</div>`).join('')}</div>` : ''}
-        <button type="button" class="cb tap" data-stats="${esc(c.id)}" title="自分の記録を見る">${crownHtml(m ? m.crown : 'none')}${m && m.best != null ? fmtN(m.best) + rankBadge(c, m.best) : '<span class="none">記録なし</span>'}<span class="muted" style="font-size:12px">›</span></button>${brSmallRows(c, m, true)}</div>
+        <button type="button" class="cb tap" data-stats="${esc(c.id)}" title="自分の記録を見る">${crownHtml(m ? m.crown : 'none')}${m && m.best != null ? rankSlot(c, m.best) + fmtN(m.best) : '<span class="none">記録なし</span>'}<span class="muted" style="font-size:12px">›</span></button>${brSmallRows(c, m, true)}</div>
         ${linkButtons(c, canEditSong(c))}</div></div>`;
   }).join('')}</div>
   <div class="muted" style="margin-top:8px">王冠：${crownHtml('clear')}クリア（目安：不可10%未満）　${crownHtml('fc')}フルコンボ　${crownHtml('ap')}全良</div>
@@ -1600,6 +1600,11 @@ function viewMyData() {
     <button class="btn sub" id="syncBtn">今すぐ同期</button>
   </div>` : ''}
   <div class="card">
+    <h2>表示設定</h2>
+    <label class="chkline"><input type="checkbox" id="optRankPlus"${rankPlusOn() ? ' checked' : ''}> スコアランクの細分（＋・＋＋）を表示する</label>
+    <div class="muted">細分は雅紫++・雅紫+・雅桃+・雅金+ の4つです。オフにすると、本家と同じ8段階（極・雅紫・雅桃・雅金・粋銀・粋銅・粋白・なし）で表示し、「次のランクまで」も本家の段階で計算します。この端末だけの設定です。</div>
+  </div>
+  <div class="card">
     <h2>バックアップ</h2>
     <div class="muted">普段は自動で送信されるので操作は不要です。念のための保存や、旧バージョンのデータ取り込みに使います。</div>
     <button class="btn sub" id="exFile">バックアップを書き出す</button>
@@ -1625,6 +1630,7 @@ function viewMyData() {
     }
   }
   if ($('#syncBtn')) $('#syncBtn').onclick = () => runSync(true);
+  $('#optRankPlus').onchange = e => { setRankPlus(e.target.checked); toast(e.target.checked ? '細分を表示します' : '本家の8段階で表示します'); };
   $('#exFile').onclick = () => {
     const o = { app: APP, schema: SCHEMA, player: { id: db.player.id, name: db.player.name, deviceId: db.player.deviceId },
       exportedAt: isoLocal(), songs: db.songs, records: db.records, danRecords: db.danRecords };

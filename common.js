@@ -82,10 +82,19 @@ function kiwamiOf(s) {
   return null;
 }
 /** スコアランク：段階（SCORE_RANKS の要素。50%未満は { none:true }）。極スコアが分からなければ null */
+/** 細分（＋・＋＋）を表示するか（マイデータで切り替え。端末ごとに保存。既定は表示する） */
+let rankPlusPref = null;
+function rankPlusOn() {
+  if (rankPlusPref == null) { rankPlusPref = true; try { rankPlusPref = localStorage.getItem('taikoScore.rankPlus') !== '0'; } catch (e) {} }
+  return rankPlusPref;
+}
+function setRankPlus(on) { rankPlusPref = !!on; try { localStorage.setItem('taikoScore.rankPlus', on ? '1' : '0'); } catch (e) {} }
+/** 使う段階の一覧（細分を表示しないときは本家の8段階） */
+const activeRanks = () => rankPlusOn() ? SCORE_RANKS : SCORE_RANKS.filter(x => !x.plus);
 function scoreRank(s, score) {
   const kw = kiwamiOf(s); if (!kw || score == null) return null;
   // 割合の比較は整数で行う（0.975 などの小数の誤差を避ける）
-  const r = SCORE_RANKS.find(x => score * 1000 >= kw.score * Math.round(x.p * 1000));
+  const r = activeRanks().find(x => score * 1000 >= kw.score * Math.round(x.p * 1000));
   return r ? Object.assign({ kw: kw.score, est: kw.est }, r) : { none: true, kw: kw.score, est: kw.est };
 }
 const rankLabel = r => !r ? '' : r.none ? 'なし' : r.name + (r.col || '') + (r.plus || '');
@@ -115,11 +124,14 @@ function rankPanelHtml(s, score) {
     : `<div class="rkp-bar"><div class="rkbar"><i class="rkf-kw" style="width:100%"></i></div></div><div class="rkp-ft"><span></span><span><b>極</b>に到達しています</span><span></span></div>`}
   </div>`;
 }
+/** 一覧で王冠とスコアの間に置く欄：ランクがない譜面でも同じ幅をとって、スコアの位置をそろえる */
+function rankSlot(s, score) { return (score != null && rankBadge(s, score)) || '<span class="srank blank"></span>'; }
 /** 次の段階までの点数（極なら null） */
 function rankNext(s, score) {
   const r = scoreRank(s, score); if (!r || r.k === 'kw') return null;
-  const i = r.none ? SCORE_RANKS.length : SCORE_RANKS.indexOf(SCORE_RANKS.find(x => x.p === r.p && x.k === r.k && x.plus === r.plus));
-  const nx = SCORE_RANKS[i - 1]; if (!nx) return null;
+  const L = activeRanks();
+  const i = r.none ? L.length : L.indexOf(L.find(x => x.p === r.p && x.k === r.k && x.plus === r.plus));
+  const nx = L[i - 1]; if (!nx) return null;
   return { rank: nx, need: Math.ceil(r.kw * Math.round(nx.p * 1000) / 1000) - score };
 }
 
