@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#d9442b">
 <title>太鼓スコア記録</title>
-<link rel="stylesheet" href="style.css?v=2.17">
+<link rel="stylesheet" href="style.css?v=2.18">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,15 +22,15 @@
   <button data-v="mydata"><span class="ic">👤</span>マイデータ</button>
 </nav>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=2.17"></script>
-<script src="common.js?v=2.17"></script>
-<script src="dan.js?v=2.17"></script>
-<script src="dan-gauge.js?v=2.17"></script>
-<script src="dan-view.js?v=2.17"></script>
-<script src="cal.js?v=2.17"></script>
-<script src="graph.js?v=2.17"></script>
-<script src="dan-snap.js?v=2.17"></script>
-<script src="dan-img.js?v=2.17"></script>
+<script src="config.js?v=2.18"></script>
+<script src="common.js?v=2.18"></script>
+<script src="dan.js?v=2.18"></script>
+<script src="dan-gauge.js?v=2.18"></script>
+<script src="dan-view.js?v=2.18"></script>
+<script src="cal.js?v=2.18"></script>
+<script src="graph.js?v=2.18"></script>
+<script src="dan-snap.js?v=2.18"></script>
+<script src="dan-img.js?v=2.18"></script>
 <script>
 'use strict';
 /* ===================== データ ===================== */
@@ -757,7 +757,7 @@ function updateInput() {
     box.className = 'scorebox'; $('#manualWrap').classList.remove('hidden'); mi.classList.toggle('hidden', !man);
     let html = sum + r === 0 ? '-' : fmtN(auto) + ' 点';
     if (sum + r > 0 && scoreRank(s, auto)) { const nx = rankNext(s, auto), rk = scoreRank(s, auto);   // スコアランク（極スコアが分かる譜面だけ）
-      html += `<div class="rkline">${rankBadge(s, auto)}<span>${esc(rankLabel(rk))}</span>${nx ? `<span class="muted">${esc(rankLabel(nx.rank))}まであと ${fmtN(nx.need)}点</span>` : ''}</div>`; }
+      html += `<div class="rkline">${rankBadge(s, auto)}<span>${rankLabelHtml(rk)}</span>${nx ? `<span class="muted">${rankLabelHtml(nx.rank)} まであと ${fmtN(nx.need)}点</span>` : ''}</div>`; }
     if (man && mi.value !== '' && Number(mi.value) !== auto) html += '<div style="font-size:13px"><span class="badge b-warn">手入力値と自動計算が不一致</span></div>';
     box.innerHTML = html;
   }
@@ -1602,7 +1602,7 @@ function viewMyData() {
   <div class="card">
     <h2>表示設定</h2>
     <label class="chkline"><input type="checkbox" id="optRankPlus"${rankPlusOn() ? ' checked' : ''}> スコアランクの細分（＋・＋＋）を表示する</label>
-    <div class="muted">細分は雅紫++・雅紫+・雅桃+・雅金+ の4つです。オフにすると、本家と同じ8段階（極・雅紫・雅桃・雅金・粋銀・粋銅・粋白・なし）で表示し、「次のランクまで」も本家の段階で計算します。この端末だけの設定です。</div>
+    <div class="muted">細分は 雅(紫)⁺⁺・雅(紫)⁺・雅(桃)⁺・雅(金)⁺ の4つです。オフにすると、本家と同じ8段階（極・雅(紫)・雅(桃)・雅(金)・粋(銀)・粋(銅)・粋(白)・-）で表示し、「次のランクまで」も本家の段階で計算します。この端末だけの設定です。</div>
   </div>
   <div class="card">
     <h2>バックアップ</h2>

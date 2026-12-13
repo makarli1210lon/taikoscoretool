@@ -97,17 +97,20 @@ function scoreRank(s, score) {
   const r = activeRanks().find(x => score * 1000 >= kw.score * Math.round(x.p * 1000));
   return r ? Object.assign({ kw: kw.score, est: kw.est }, r) : { none: true, kw: kw.score, est: kw.est };
 }
-const rankLabel = r => !r ? '' : r.none ? 'なし' : r.name + (r.col || '') + (r.plus || '');
+/** ランク名（文字だけの場所用）：雅(紫)⁺⁺ ／ なしは - */
+const rankLabel = r => !r ? '' : r.none ? '-' : r.name + (r.col ? `(${r.col})` : '') + (r.plus || '').replace(/\+/g, '⁺');
+/** ランク名（画面用）：色名は小さく、＋は上付き */
+const rankLabelHtml = r => !r ? '' : r.none ? '-' : `${r.name}${r.col ? `<small class="rkcol">(${r.col})</small>` : ''}${r.plus ? `<sup class="rkplus">${r.plus}</sup>` : ''}`;
 /** ランクのバッジ（算出不可なら空） */
 function rankBadge(s, score, big) {
   const r = scoreRank(s, score); if (!r) return '';
   const t = `スコアランク：${rankLabel(r)}（極スコア ${fmtN(r.kw)}${r.est ? '・推定' : ''}）`;
-  if (r.none) return `<span class="srank none${big ? ' lg' : ''}" title="${t}">－</span>`;
+  if (r.none) return `<span class="srank none${big ? ' lg' : ''}" title="${t}">-</span>`;
   return `<span class="srank sr-${r.k}${r.est ? ' est' : ''}${big ? ' lg' : ''}" title="${t}"><img src="${rankIcon(r)}" alt="${rankLabel(r)}"></span>`;
 }
 /** アイコンのファイル名（＋の段階は専用） */
 function rankIcon(r) { return `img/rank/${r.k}${r.plus === '++' ? 2 : r.plus === '+' ? 1 : ''}.png`; }
-/** スコアランクのパネル：今のランク、次のランクまでの進み具合（バー）と残りの点数 */
+/** スコアランクのパネル：今のランク、次のランクまでの進み具合（今のランクの色のゲージ）と残りの点数 */
 function rankPanelHtml(s, score) {
   const r = scoreRank(s, score); if (!r) return '';
   const kw = r.kw, pct = score / kw * 100;
@@ -115,13 +118,13 @@ function rankPanelHtml(s, score) {
   const nx = rankNext(s, score);
   const lo = r.none ? 0 : th(r), hi = nx ? th(nx.rank) : kw;
   const fill = nx ? Math.max(0, Math.min(100, (score - lo) / (hi - lo) * 100)) : 100;
-  const ic = (x, sm) => x.none ? '<span class="srank none lg">－</span>' : `<img class="rkp-ic${sm ? ' sm' : ''}" src="${rankIcon(x)}" alt="${esc(rankLabel(x))}">`;
+  const ic = (x, sm) => x.none ? `<span class="rkp-ic none${sm ? ' sm' : ''}">-</span>` : `<img class="rkp-ic${sm ? ' sm' : ''}" src="${rankIcon(x)}" alt="${esc(rankLabel(x))}">`;
   return `<div class="card rkpanel">
-    <div class="rkp-top">${ic(r)}<div class="rkp-tx"><div class="rkp-lb">スコアランク</div><div class="rkp-nm">${esc(r.none ? 'なし' : rankLabel(r))}</div>
-      <div class="muted rkp-sub">極スコア ${fmtN(kw)}${r.est ? '（推定）' : ''} の <b class="num">${pct.toFixed(2)}%</b></div></div></div>
-    ${nx ? `<div class="rkp-bar"><div class="rkbar"><i class="rkf-${nx.rank.k}" style="width:${fill.toFixed(1)}%"></i></div>${ic(nx.rank, true)}</div>
-      <div class="rkp-ft"><span class="num">${fmtN(lo)}</span><span><b>${esc(rankLabel(nx.rank))}</b>まであと <b class="num">${fmtN(nx.need)}</b>点</span><span class="num">${fmtN(hi)}</span></div>`
-    : `<div class="rkp-bar"><div class="rkbar"><i class="rkf-kw" style="width:100%"></i></div></div><div class="rkp-ft"><span></span><span><b>極</b>に到達しています</span><span></span></div>`}
+    <div class="rkp-top">${ic(r)}<div class="rkp-tx"><div class="rkp-lb">スコアランク</div><div class="rkp-nm">${rankLabelHtml(r)}</div>
+      <div class="muted rkp-sub"><b class="num">${pct.toFixed(2)}%</b>（極スコア <span class="num">${fmtN(kw)}</span>${r.est ? '・推定' : ''}）</div></div></div>
+    <div class="rkp-bar"><div class="rkbar"><i class="rkf-${r.none ? 'none' : r.k}" style="width:${fill.toFixed(1)}%"></i></div>${nx ? ic(nx.rank, true) : ''}</div>
+    ${nx ? `<div class="rkp-ft"><span class="rkp-to"><b>${rankLabelHtml(nx.rank)}</b> まであと <b class="num rkp-need">${fmtN(nx.need)}</b></span><span class="num">${fmtN(hi)}</span></div>`
+    : `<div class="rkp-ft"><span class="rkp-to"><b>極</b>に到達しています</span><span></span></div>`}
   </div>`;
 }
 /** 一覧で王冠とスコアの間に置く欄：ランクがない譜面でも同じ幅をとって、スコアの位置をそろえる */
