@@ -872,3 +872,27 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .dtab tbody tr:hover td{background:var(--soft)}
 .dtab tr.rmsong td.dh-title .dtn{color:var(--muted);text-decoration:line-through}
 .dtab th.dh-title{text-align:left}
+
+/* 管理者ページ：楽曲リストの絞り込み */
+.sfbox{margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.sfbox summary{cursor:pointer;font-weight:700;display:flex;align-items:center;gap:8px}
+.sfbox summary .muted{font-weight:400;font-size:12px;margin-left:auto}
+.sfn{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;text-align:center;line-height:18px}
+.sfchk{display:flex;flex-direction:column;gap:2px}
+.sfchk .chk{margin:0;font-size:13px}
+.cbtn.hit{box-shadow:0 0 0 2px var(--accent);border-radius:8px}
+
+/* 管理者ページ：その場で編集 */
+.ilbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:8px 0;background:var(--card);border-bottom:1px solid var(--line);margin-bottom:6px}
+.ilsong{padding-bottom:6px}
+.ilrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:6px 8px;margin-top:6px;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px}
+.ilrow.dirty{border-left-color:var(--accent);background:var(--soft)}
+.ilrow.saved{border-left-color:#3a9b5c}
+.ilc{display:flex;align-items:center;gap:4px;min-width:84px;align-self:center;position:relative}
+.ilc .brmk{position:static}
+.ilf{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.ilf label{display:flex;flex-direction:column;margin:0;font-size:11px;color:var(--muted)}
+.ilf input{width:96px;padding:5px 6px;font-size:14px;margin:0}
+.ilf .ilx span{font-size:11px;padding:6px 0}
+.ilp{min-width:120px;font-size:12px;align-self:center}
+.ilng{color:#c0392b}.ilok{color:#3a9b5c;font-weight:700}

@@ -420,7 +420,7 @@ function courseButtons(g, sel, mode, opts) {
     const s = has.get(c);
     if (mode === 'list') {
       if (!s) return `<button type="button" class="cbtn add cc-${c}" data-add="${c}" title="${COURSES[c]}を追加"><b>＋</b></button>`;
-      return `<button type="button" class="cbtn cc-${c}" data-id="${esc(s.id)}" title="${esc(cname(s))}${brOf(s) ? '・譜面分岐あり' : brForced(s) ? '・強制分岐（' + brPathText(s) + '）' : ''}">${evMark(s)}${brMark(s)}<b>★${s.level}</b>${s.level === 10 && s.subLevel ? `<small>${esc(subLabel(s))}</small>` : ''}</button>`;
+      return `<button type="button" class="cbtn cc-${c}${opts.hit && opts.hit.has(s.id) ? ' hit' : ''}" data-id="${esc(s.id)}" title="${esc(cname(s))}${brOf(s) ? '・譜面分岐あり' : brForced(s) ? '・強制分岐（' + brPathText(s) + '）' : ''}">${evMark(s)}${brMark(s)}<b>★${s.level}</b>${s.level === 10 && s.subLevel ? `<small>${esc(subLabel(s))}</small>` : ''}</button>`;
     }
     if (!s) return `<button type="button" class="cbtn cc-${c}" disabled><span>${COURSE_SHORT[c]}</span><small>未登録</small><small>&nbsp;</small></button>`;
     return `<button type="button" class="cbtn cc-${c}${isOn(s.id) ? ' on' : ''}" data-id="${esc(s.id)}">${evMark(s)}${brMark(s)}
