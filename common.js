@@ -4,7 +4,7 @@
 const APP = 'taiko-score', SCHEMA = 2;
 const API_URL = (window.TAIKO_API_URL || '').trim();
 /** 必要なサーバー（GAS）のバージョン。Code.gs の SERVER_VERSION と合わせる */
-const REQUIRED_SERVER = '2.14';
+const REQUIRED_SERVER = '2.15';
 /** 端末が読めるデータの段階。新しい種類のデータ（例：外伝）を読めるようになったら1つ増やす。
  *  増えたら次の同期で全件を受け取り直す（古い版のときに読み飛ばしたデータは差分同期では二度と届かないため） */
 const DATA_LEVEL = 4;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#d9442b">
 <title>太鼓スコア記録</title>
-<link rel="stylesheet" href="style.css?v=2.24">
+<link rel="stylesheet" href="style.css?v=2.29">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,15 +22,15 @@
   <button data-v="mydata"><span class="ic">👤</span>マイデータ</button>
 </nav>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=2.24"></script>
-<script src="common.js?v=2.24"></script>
-<script src="dan.js?v=2.24"></script>
-<script src="dan-gauge.js?v=2.24"></script>
-<script src="dan-view.js?v=2.24"></script>
-<script src="cal.js?v=2.24"></script>
-<script src="graph.js?v=2.24"></script>
-<script src="dan-snap.js?v=2.24"></script>
-<script src="dan-img.js?v=2.24"></script>
+<script src="config.js?v=2.29"></script>
+<script src="common.js?v=2.29"></script>
+<script src="dan.js?v=2.29"></script>
+<script src="dan-gauge.js?v=2.29"></script>
+<script src="dan-view.js?v=2.29"></script>
+<script src="cal.js?v=2.29"></script>
+<script src="graph.js?v=2.29"></script>
+<script src="dan-snap.js?v=2.29"></script>
+<script src="dan-img.js?v=2.29"></script>
 <script>
 'use strict';
 /* ===================== データ ===================== */
@@ -85,7 +85,7 @@ function normRec(r) {
 /* ----- 保存（IndexedDB：記録1件ごとに保存。変わった記録だけ書き込む） -----
    ・使えない環境（一部のプライベートブラウズ等）では従来どおり localStorage に保存する
    ・v2.3までのデータ（localStorage・写真用DB）は初回起動時に自動で移し、件数を確かめてから古い方を消す */
-const META_KEYS = ['player', 'events', 'lastExportAt', 'lastSyncAt', 'cursor', 'fullAt', 'persistAsked', 'dans', 'danVersions', 'gaidenProps', 'dataLevel'];
+const META_KEYS = ['player', 'points', 'events', 'lastExportAt', 'lastSyncAt', 'cursor', 'fullAt', 'persistAsked', 'dans', 'danVersions', 'gaidenProps', 'dataLevel'];
 const recSig = r => [r.updatedAt, r._sv, r._seen, r.localPhoto ? 1 : 0, r.photoId, r.status, r.rejectReason, r.songId, r.deleted ? 1 : 0, r.deletedAt].join('|');
 const songSig = s => JSON.stringify(s);
 const danRecSig = r => JSON.stringify(r);
@@ -428,6 +428,7 @@ async function syncAllOnce(auth) {
   markSent(b, res);
   mergeServerSongs(res.songs, !!res.full);
   db.events = res.events || []; touch();
+  if (res.points) db.points = res.points;   // ポイント制の大会の自分の点数（v2.25）
   mergeMine(res.records);
   // 段位道場（v2.6以降のサーバーだけが返す）
   if (res.dans) mergeServerDans(res.dans, !!res.full);
@@ -621,7 +622,7 @@ function canonChart(s) {
 function eventEntryNotes(r) {
   const s = getSong(r.songId); if (!s) return [];
   const now = Date.now(), p = ts(r.playedAt), st = rankState(r);
-  return (db.events || []).filter(e => !e.deleted && now <= eventCloseAt(e) + DAY_MS && eventChartIds(e, db.songs).has(s.id)).map(e => {
+  return (db.events || []).filter(e => !e.deleted && !isPts(e) && now <= eventCloseAt(e) + DAY_MS && eventChartIds(e, db.songs).has(s.id)).map(e => {
     let why = '';
     if (r.score == null) why = 'スコアがありません';
     else if (p < ts(e.start)) why = `プレイ日時（${fmtDate(r.playedAt)}）が大会開始より前です`;
@@ -642,7 +643,7 @@ function photoStatusText(r) {
 function renderInputExtras() {
   const box = $('#extras'); if (!box) return;
   let h = '';
-  const act = (db.events || []).filter(eventOpen), up = upcomingEvents().slice(0, 2);
+  const act = (db.events || []).filter(e => eventOpen(e) && !isPts(e)), up = upcomingEvents().filter(e => !isPts(e)).slice(0, 2);
   if (!state.editId && (act.length || up.length)) {
     h += `<div class="card"><h2>🏆 大会</h2>` + act.map(e => {
       // 譜面単位：課題譜面を並べる／曲単位：曲と「基準コースまで」を並べ、基準コースを選んだ状態にする
@@ -663,6 +664,7 @@ function renderInputExtras() {
     }).join('') + up.map(e => `<div class="muted">開催予定：${esc(e.name)}（${fmtDay(e.start)}〜）</div>`).join('') +
       (act.length ? `<div class="muted" style="margin-top:6px">課題譜面をタップすると選択できます。期間中の写真付き記録がランキング対象です。</div>` : '') + `</div>`;
   }
+  if (!state.editId) h += ptCardsHtml();
   const r = db.records.find(x => x.id === state.lastSaved);
   if (r && !r.deleted && !state.editId) {
     const st = rankState(r), pend = r._sv !== r.updatedAt;
@@ -674,6 +676,7 @@ function renderInputExtras() {
       <button class="btn sub small" style="margin-top:8px" onclick="state.lastSaved=null;renderInputExtras()">閉じる</button></div>`;
   }
   box.innerHTML = h;
+  bindPtCards(box);
   box.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => {
     const s = getSong(b.dataset.ev); if (!s) return;
     state.pick = { title: s.title, songId: s.id }; renderPicker(); updateInput();
@@ -915,14 +918,16 @@ function chartHead(s, sub) {
 function viewHistory() {
   cached('oniBoth', () => refreshOniBoth(db.songs));
   const top = recTop();
+  if (top && top.t === 'pts') return viewPoints(top.id);
   if (top && top.t === 'play') return viewPlay(top.id);
   if (top && top.t === 'chart') return viewChart(top.id);
   if (top && top.t === 'all') return viewAllRecs(top.chart);
   if (top && top.t === 'cal') return viewCal(top.id ? { kind: 'chart', id: top.id } : { kind: 'all' }, recBack);
   const tabs = [['recent', '🕒 直近の記録'], ['song', '🔎 楽曲を検索'], ['diff', '★ 難易度から検索']];
-  $('#view').innerHTML = `<button class="btn sub calopen" id="calAll">📅 カレンダー・グラフ</button>
+  $('#view').innerHTML = `${ptCardsHtml()}<button class="btn sub calopen" id="calAll">📅 カレンダー・グラフ</button>
   <div class="tabs">${tabs.map(([k, l]) => `<button data-rt="${k}" class="${state.rec.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="recBody"></div>`;
   $('#calAll').onclick = () => recPush({ t: 'cal' });
+  bindPtCards();
   document.querySelectorAll('[data-rt]').forEach(b => b.onclick = () => { state.rec.tab = b.dataset.rt; render(); });
   ({ recent: viewRecent, song: viewSongSearch, diff: viewDiffSearch })[state.rec.tab]();
 }
@@ -1218,7 +1223,7 @@ function viewPlay(id) {
   if ($('#toChart')) $('#toChart').onclick = () => recPush({ t: 'chart', id: s.id });
   $('#pEdit').onclick = () => editRec(r.id);
   $('#pDel').onclick = () => delRec(r.id);
-  bindPlayBody();
+  bindPlayBody(); bindPtRec();
 }
 /** 王冠＋スコア＋差分／日時・写真／判定パネル（譜面別統計の自己ベスト表示でも使う） */
 function playBody(r, embedded) {
@@ -1240,6 +1245,7 @@ function playBody(r, embedded) {
       ${photo}
     </div></div>
   ${embedded ? '' : rankPanelHtml(s, r.score)}
+  ${embedded ? '' : ptRecHtml(r)}
   <div class="card prjudge">
     ${jr('j-good', '良', r.good, pctStr(r.good, total))}${jr('j-ok', '可', r.ok, pctStr(r.ok, total))}${jr('j-bad', '不可', r.bad, pctStr(r.bad, total))}${jr('j-roll', '連打数', r.roll, '---')}
   </div>
@@ -1640,6 +1646,131 @@ async function loadSessions() {
 const PW_NAG_DAYS = 3;
 const pwNagDue = () => API_URL && registered() && !syncSt.authError && db.player.token && db.player.hasPw === false && Date.now() - (db.player.pwNagAt || 0) > PW_NAG_DAYS * 86400000;
 function pwNagLater() { db.player.pwNagAt = Date.now(); save(); refreshChrome(); }
+
+/* ===================== ポイント制の大会（v2.25） ===================== */
+const PT_KIND = { play: 'リザルト', clear: '新規クリア', fc: '新規フルコンボ', ap: '新規全良', add: '楽曲追加ボーナス' };
+const PT_PLAY = c => c === 3 ? '全良のリザルト' : c === 2 ? 'フルコンボのリザルト' : 'リザルト';
+const PT_ROWS = [['l5', '☆1〜5'], ['l6', '☆6'], ['l7', '☆7'], ['l8', '☆8'], ['l9', '☆9'], ['l10a', '☆10（地力なし・F〜D）'], ['l10b', '☆10（C〜A+）'], ['l10c', '☆10（S〜SS）']];
+const isPts = e => e && e.kind === 'points';
+const PT_CROWN = { clear: 'クリア', fc: 'フルコンボ', ap: '全良' };
+const ptItemLabel = x => x.k === 'play' ? PT_PLAY(x.c) : (PT_KIND[x.k] || x.k) + (x.d ? `（${PT_CROWN[x.d]}との差分）` : '');
+/** 表示する大会（開催中〜受付終了後7日、または自分の点数がある） */
+const ptEvents = () => (db.events || []).filter(e => isPts(e) && !e.deleted && (db.points && db.points[e.id] || (ts(e.start) <= Date.now() + 7 * DAY_MS && Date.now() <= eventCloseAt(e) + 7 * DAY_MS)))
+  .sort((a, b) => ts(b.start) - ts(a.start));
+const ptState = e => e.finalizedAt ? '結果確定' : Date.now() < ts(e.start) ? '開催予定' : Date.now() <= ts(e.end) ? '開催中' : Date.now() <= eventCloseAt(e) ? '受付中' : '集計中';
+function ptMine(eid) { return (db.points || {})[eid] || null; }
+function ptSumHtml(m) {
+  if (!m) return '<span class="muted">まだポイントはありません</span>';
+  return `<b class="num ptbig">${fmtN(m.total)}</b><span class="ptu">pt</span>${m.nPend ? `<span class="muted ptpend">（内 ${m.nPend}件・${m.pend}pt 確認中）</span>` : ''}`;
+}
+/** 順位の画像：1位は虹（結果確定後）・金（開催中）、2位は銀、3位は銅、4位以下は白 */
+function rankNumHtml(rank, final) {
+  const R = 'img/rnum/', im = (f, c) => `<img class="${c}" src="${R}${f}.webp" alt="">`;
+  let digits, ichi;
+  if (rank === 1) { const c = final ? 'rb' : 'gd'; digits = im('n1_' + c, 'rn-d'); ichi = 'i_' + c; }
+  else if (rank === 2) { digits = im('n2_sv', 'rn-d'); ichi = 'i_sv'; }
+  else if (rank === 3) { digits = im('n3_bz', 'rn-d'); ichi = 'i_bz'; }
+  else { digits = String(rank).split('').map(d => im('d' + d, 'rn-d rn-w')).join(''); ichi = 'i_wt'; }
+  return `<span class="rnum" role="img" aria-label="${rank}位">${digits}${im(ichi, 'rn-i')}</span>`;
+}
+/** ポイントの画像（白の数字＋pt） */
+function ptNumHtml(n) {
+  const R = 'img/rnum/';
+  return `<span class="rnum ptnum" role="img" aria-label="${n}pt">${String(Math.max(0, n | 0)).split('').map(d => `<img class="rn-d rn-w" src="${R}d${d}.webp" alt="">`).join('')}<img class="rn-pt" src="${R}pt.webp" alt=""></span>`;
+}
+/** 記録タブ・入力タブに出す大会の行 */
+function ptCardsHtml() {
+  const evs = ptEvents(); if (!evs.length) return '';
+  return `<div class="card ptcards"><h2>🏅 ポイント制の大会</h2>${evs.map(e => `<button class="ptcard" data-pts="${esc(e.id)}">
+      <div class="row between" style="flex-wrap:nowrap"><b>${esc(e.name)}</b><span class="badge">${ptState(e)}</span></div>
+      <div class="muted">${fmtDate(e.start)} 〜 ${fmtDate(e.end)}${e.cfg && e.cfg.test ? '・<b>テスト開催</b>' : ''}</div>
+      <div style="margin-top:2px">${ptSumHtml(ptMine(e.id))} <span class="muted">›</span></div></button>`).join('')}</div>`;
+}
+function bindPtCards(root) {
+  (root || document).querySelectorAll('[data-pts]').forEach(b => b.onclick = () => {
+    if (state.view !== 'history') { state.view = 'history'; state.rec.stack = []; }
+    recPush({ t: 'pts', id: b.dataset.pts });
+  });
+}
+/** 記録の詳細：その記録で入ったポイント（タップで内訳） */
+function ptRecHtml(r) {
+  const evs = (db.events || []).filter(isPts), out = [];
+  evs.forEach(e => { const m = ptMine(e.id); if (!m) return; const its = m.items.filter(x => x.r === r.id); if (!its.length) return;
+    const sum = its.reduce((a, x) => a + x.p, 0), q = its.some(x => x.q);
+    out.push(`<div class="ptrec"><button type="button" class="ptrec-h" data-ptrec>🏅 ${esc(e.name)}：<b>+${sum}pt</b>${q ? '<span class="badge b-warn">確認中を含む</span>' : ''}<span class="ptarr">▾</span></button>
+      <div class="ptrec-d hidden">${its.map(x => `<div class="row between"><span>${esc(ptItemLabel(x))}</span><span class="num">+${x.p}pt${x.q ? ' <span class="muted">（確認中）</span>' : ''}</span></div>`).join('')}
+      ${q ? '<div class="muted" style="font-size:12px;margin-top:4px">新規王冠のボーナスは、管理者が写真を確認すると確定します。</div>' : ''}</div></div>`); });
+  return out.length ? `<div class="card ptreccard">${out.join('')}</div>` : '';
+}
+function bindPtRec() {
+  document.querySelectorAll('[data-ptrec]').forEach(b => b.onclick = () => { b.nextElementSibling.classList.toggle('hidden'); b.classList.toggle('open'); });
+}
+/** 大会のページ：自分の順位・点数、ランキング、内訳、ルール */
+function viewPoints(eid) {
+  const e = (db.events || []).find(x => x.id === eid);
+  if (!e) { $('#view').innerHTML = `<div class="card">大会が見つかりません。<button class="btn sub" onclick="recBack()">戻る</button></div>`; return; }
+  const cfg = e.cfg || { res: {}, bands: [] }, m = ptMine(eid);
+  const myBand = m ? cfg.bands.find(b => m.dan >= b.from && m.dan <= b.to) : null;
+  state.ptTab = state.ptTab || 'kind';
+  $('#view').innerHTML = `<button class="btn sub small" id="ptBack">‹ 戻る</button>
+  <div class="card"><h2>🏅 ${esc(e.name)} <span class="badge">${ptState(e)}</span>${cfg.test ? ' <span class="badge b-warn">テスト開催</span>' : ''}</h2>
+    <div class="muted">${fmtDate(e.start)} 〜 ${fmtDate(e.end)}（記録の受付は ${fmtDate(new Date(eventCloseAt(e)))} まで）</div>
+    ${e.note ? `<div class="muted">${esc(e.note)}</div>` : ''}
+    <div class="ptme"><div class="muted">あなたのポイント</div><div class="ptstack">${ptNumHtml(m ? m.total : 0)}${m && m.nPend ? `<div class="muted ptsub">内 ${m.nPend}件・${m.pend}pt 確認中</div>` : ''}</div><div id="ptRank" class="ptrank"></div></div>
+    ${m ? `<div class="muted" style="font-size:12px">開始時の段位：${esc(DAN_NAMES[m.dan] || '初段')}（段位なしは初段扱い。新規王冠ボーナスの区分に使います）</div>` : ''}</div>
+  <div class="card"><h2>ランキング</h2><div id="ptRanking"><div class="muted">読み込み中…</div></div></div>
+  <div class="card"><h2>内訳</h2>
+    <div class="tabs"><button data-ptt="kind" class="${state.ptTab === 'kind' ? 'on' : ''}">種類ごと</button><button data-ptt="song" class="${state.ptTab === 'song' ? 'on' : ''}">曲ごと</button></div>
+    <div id="ptBreak"></div></div>
+  <details class="card ptrules"><summary><b>ルール</b></summary>
+    <div class="muted">期間中に提出した有効なリザルトがすべて対象です（写真は不要）。スコアランクが「-」（極スコアの50%未満）、スコアランクを出せない譜面は ${fmtN(cfg.minScore)}点未満のリザルトは対象外です。</div>
+    <h3>リザルト1件ごと</h3><div>全良 ${cfg.res.ap}pt・フルコンボ ${cfg.res.fc}pt・それ以外 ${cfg.res.play}pt</div>
+    <h3>新規王冠ボーナス（写真付き・期間内で初めての王冠）</h3>
+    <div class="muted">すでに王冠がある譜面でも、期間内で1回目なら対象です。${cfg.mode === 'diff' ? 'より良い王冠を取ったときは、前に取った王冠の点数との差分だけが入ります（例：クリア4pt→フルコンボ6pt なら +2pt。最初からフルコンボなら6pt）。' : cfg.mode === 'top' ? '取った王冠の点数だけが入ります（下の王冠の分はまとめて入りません）。' : '上の王冠を取ると、まだ取っていない下の王冠の分も入ります。'}点数は開始時の段位と譜面の☆で決まり、おに・おに(裏)から1コース下がるごとに −1pt（最低1pt）です。管理者が写真を確認すると確定します。</div>
+    ${cfg.bands.map(b => `<div class="ptband${b === myBand ? ' mine' : ''}"><b>${esc(DAN_NAMES[b.from] || '')}〜${esc(DAN_NAMES[b.to] || '')}</b>${b === myBand ? '<span class="badge">あなた</span>' : ''}
+      <table class="pttbl"><tr><th></th><th>クリア</th><th>フルコンボ</th><th>全良</th></tr>${PT_ROWS.map(([k, l]) => `<tr><td>${l}</td>${b.t[k].map(v => `<td class="num">${v ? v + 'pt' : '—'}</td>`).join('')}</tr>`).join('')}</table></div>`).join('')}
+    ${cfg.add ? `<h3>楽曲追加ボーナス</h3><div>期間中に自分で追加した譜面で有効なリザルトを出すと +${cfg.add}pt（初項・最大コンボがそろうと確定）</div>` : ''}
+  </details>`;
+  $('#ptBack').onclick = recBack;
+  document.querySelectorAll('[data-ptt]').forEach(b => b.onclick = () => { state.ptTab = b.dataset.ptt; document.querySelectorAll('[data-ptt]').forEach(x => x.classList.toggle('on', x === b)); drawPtBreak(m); });
+  drawPtBreak(m);
+  loadPtRanking(e);
+}
+function drawPtBreak(m) {
+  const box = $('#ptBreak'); if (!box) return;
+  if (!m || !m.items.length) { box.innerHTML = '<div class="muted">まだポイントはありません。</div>'; return; }
+  if (state.ptTab === 'kind') {
+    const keys = ['play:3', 'play:2', 'play:1', 'clear', 'fc', 'ap', 'add'], g = new Map();
+    m.items.forEach(x => { const k = x.k === 'play' ? 'play:' + (x.c >= 2 ? x.c : 1) : x.k; const o = g.get(k) || { n: 0, p: 0, q: 0 }; o.n++; o.p += x.p; if (x.q) o.q += x.p; g.set(k, o); });
+    const lab = k => k.startsWith('play') ? PT_PLAY(Number(k.split(':')[1])) : PT_KIND[k];
+    box.innerHTML = `<table class="pttbl wide"><tr><th>種類</th><th>件数</th><th>ポイント</th></tr>${keys.filter(k => g.has(k)).map(k => { const o = g.get(k);
+      return `<tr><td>${lab(k)}</td><td class="num">${o.n}</td><td class="num">${o.p}pt${o.q ? `<div class="muted">確認中 ${o.q}pt</div>` : ''}</td></tr>`; }).join('')}
+      <tr class="pttot"><td>合計</td><td class="num">${m.items.length}</td><td class="num">${m.total}pt</td></tr></table>`;
+    return;
+  }
+  const g = new Map();
+  m.items.forEach(x => { const o = g.get(x.s) || { n: 0, play: 0, bonus: 0, q: 0, recs: new Set() }; if (x.k === 'play') { o.play += x.p; o.recs.add(x.r); } else o.bonus += x.p; if (x.q) o.q += x.p; g.set(x.s, o); });
+  const rows = [...g.entries()].sort((a, b) => (b[1].play + b[1].bonus) - (a[1].play + a[1].bonus));
+  box.innerHTML = `<table class="pttbl wide"><tr><th>曲</th><th>回数</th><th>リザルト</th><th>ボーナス</th><th>計</th></tr>${rows.map(([sid, o]) => { const s = getSong(sid);
+    return `<tr class="tap" data-ptchart="${esc(sid)}"><td>${s ? cicon(s.course) + ' ' : ''}<span class="ptsong">${esc(s ? s.title : '（不明な譜面）')}</span></td><td class="num">${o.recs.size}</td><td class="num">${o.play}</td>
+      <td class="num">${o.bonus || '—'}${o.q ? '<div class="muted">確認中</div>' : ''}</td><td class="num"><b>${o.play + o.bonus}</b></td></tr>`; }).join('')}</table>`;
+  box.querySelectorAll('[data-ptchart]').forEach(tr => tr.onclick = () => recPush({ t: 'chart', id: tr.dataset.ptchart }));
+}
+async function loadPtRanking(e) {
+  const box = $('#ptRanking'); if (!box || !API_URL) { if (box) box.innerHTML = '<div class="muted">ランキングはサーバーに接続しているときに表示します。</div>'; return; }
+  try {
+    const auth = db.player.id && db.player.token ? { playerId: db.player.id, token: db.player.token } : {};
+    const r = await api('getPoints', { eventId: e.id, ...auth });
+    if (!$('#ptRanking')) return;
+    if (r.me) { db.points = db.points || {}; db.points[e.id] = { total: r.me.total, pend: r.me.pend, nPend: r.me.nPend, dan: r.me.dan, items: r.me.items }; save(); }
+    const me = r.ranking.find(x => x.id === db.player.id);
+    $('#ptRank').innerHTML = me ? `<div class="muted">${r.final ? '最終順位' : '現在の順位'}</div><div class="ptstack">${rankNumHtml(me.rank, r.final)}<div class="muted ptsub">${r.ranking.length}人中</div></div>` : '';
+    box.innerHTML = r.ranking.length ? `<table class="pttbl wide rk"><tr><th>順位</th><th>プレイヤー</th><th>ポイント</th></tr>${r.ranking.map(x => `<tr class="${x.id === db.player.id ? 'me' : ''}">
+      <td class="num">${x.rank}</td><td>${esc(x.name)}</td><td class="num"><b>${fmtN(x.total)}</b>${x.nPend ? `<div class="muted">確認中 ${x.pend}</div>` : ''}</td></tr>`).join('')}</table>
+      ${r.final ? '<div class="muted" style="margin-top:6px">🔒 結果は確定しています。</div>' : ''}` : '<div class="muted">まだ参加者はいません。</div>';
+    if (r.me) drawPtBreak(db.points[e.id]);
+  } catch (err) { box.innerHTML = `<div class="muted">ランキングを読み込めませんでした（${esc(err.message)}）</div>`; }
+}
 
 /* ===================== マイデータ画面 ===================== */
 function viewMyData() {
