@@ -896,3 +896,25 @@ html[class*="noimg-cc"] .cicon.gray{filter:grayscale(1);opacity:.6}
 .ilf .ilx span{font-size:11px;padding:6px 0}
 .ilp{min-width:120px;font-size:12px;align-self:center}
 .ilng{color:#c0392b}.ilok{color:#3a9b5c;font-weight:700}
+.ilbar.away{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.ilrow.warn{border-left-color:#e0a100}
+.ilwarn{color:#b07800;font-size:11px;margin-top:2px}
+.ilrc{font-size:10px;color:var(--muted);margin-left:2px}
+.ilact{display:flex;align-items:center;gap:6px;align-self:center}
+.illk{font-size:11px;white-space:nowrap;text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:3px 6px;color:var(--text)}
+.ilf input{width:96px}
+
+/* ログイン（v2.24） */
+.pwbox{display:flex;gap:4px;align-items:center}.pwbox input{flex:1;margin:0}
+.pweye{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 8px;cursor:pointer;font-size:14px}
+.subbox{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.subbox summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted)}
+.pwwarn{background:#fff6dc;border:1px solid #f0d58a;border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0}
+.sess{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.sess:first-child{border-top:0}
+.sess .badge{margin-left:6px;font-size:10px}
+.sess .muted{font-size:12px}
+.banner.pwnag{display:flex;align-items:stretch;padding:0;gap:0}
+.pwnag-go{flex:1;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px 12px;cursor:pointer}
+.pwnag-x{background:none;border:0;border-left:1px solid rgba(0,0,0,.12);color:inherit;font:inherit;font-size:12px;padding:0 12px;cursor:pointer;white-space:nowrap}
+.pbtns{display:flex;gap:4px;flex-wrap:wrap}

@@ -4,7 +4,7 @@
 const APP = 'taiko-score', SCHEMA = 2;
 const API_URL = (window.TAIKO_API_URL || '').trim();
 /** 必要なサーバー（GAS）のバージョン。Code.gs の SERVER_VERSION と合わせる */
-const REQUIRED_SERVER = '2.13';
+const REQUIRED_SERVER = '2.14';
 /** 端末が読めるデータの段階。新しい種類のデータ（例：外伝）を読めるようになったら1つ増やす。
  *  増えたら次の同期で全件を受け取り直す（古い版のときに読み飛ばしたデータは差分同期では二度と届かないため） */
 const DATA_LEVEL = 4;
@@ -386,11 +386,11 @@ function filterSortGroups(gm, q, genre, sort) {
   return gs;
 }
 /** 検索欄＋ジャンル絞り込み＋並べ替え。o は { songQ, songGenre, songSort } を持つ状態オブジェクト */
-function sortBar(o) {
+function sortBar(o, extra) {
   return `<input id="sq" type="search" placeholder="曲名・読み・ジャンル・作曲者・段位名（例：超人）で検索" value="${esc(o.songQ)}" autocomplete="off">
   <div class="grid2" style="margin-top:8px">
     <select id="sGenreF"><option value="">すべてのジャンル</option>${GENRES.map(g => `<option value="${esc(g)}"${o.songGenre === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}<option value="__other"${o.songGenre === '__other' ? ' selected' : ''}>その他・未設定</option></select>
-    <select id="sSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}"${o.songSort === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    <select id="sSort">${Object.entries({ ...SORTS, ...(extra || {}) }).map(([k, v]) => `<option value="${k}"${o.songSort === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
   </div>`;
 }
 function bindSortBar(o, cb) {

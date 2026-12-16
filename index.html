@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#d9442b">
 <title>太鼓スコア記録</title>
-<link rel="stylesheet" href="style.css?v=2.21">
+<link rel="stylesheet" href="style.css?v=2.24">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,15 +22,15 @@
   <button data-v="mydata"><span class="ic">👤</span>マイデータ</button>
 </nav>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=2.21"></script>
-<script src="common.js?v=2.21"></script>
-<script src="dan.js?v=2.21"></script>
-<script src="dan-gauge.js?v=2.21"></script>
-<script src="dan-view.js?v=2.21"></script>
-<script src="cal.js?v=2.21"></script>
-<script src="graph.js?v=2.21"></script>
-<script src="dan-snap.js?v=2.21"></script>
-<script src="dan-img.js?v=2.21"></script>
+<script src="config.js?v=2.24"></script>
+<script src="common.js?v=2.24"></script>
+<script src="dan.js?v=2.24"></script>
+<script src="dan-gauge.js?v=2.24"></script>
+<script src="dan-view.js?v=2.24"></script>
+<script src="cal.js?v=2.24"></script>
+<script src="graph.js?v=2.24"></script>
+<script src="dan-snap.js?v=2.24"></script>
+<script src="dan-img.js?v=2.24"></script>
 <script>
 'use strict';
 /* ===================== データ ===================== */
@@ -434,6 +434,7 @@ async function syncAllOnce(auth) {
   applyDanVersions(res.danVersions);
   if (res.danRecords) { markDanSent(b.snap, res.danAccepted); mergeMyDanRecs(res.danRecords); }
   if (res.player && res.player.name) db.player.name = res.player.name;
+  if (res.player && typeof res.player.hasPw === 'boolean') db.player.hasPw = res.player.hasPw;
   db.cursor = res.cursor || null;
   if (res.full) { db.fullAt = isoLocal(); db.dataLevel = DATA_LEVEL; }
   save();
@@ -481,7 +482,7 @@ async function runSync(manual) {
     if (more) syncSt.again = true; // 送りきれなかった分は続けて送る
     db.lastSyncAt = isoLocal();
   } catch (e) {
-    if (e.code === 'auth') { syncSt.authError = true; syncSt.error = '引き継ぎコードが無効になっています'; }
+    if (e.code === 'auth') { syncSt.authError = true; syncSt.error = 'この端末のログインが無効になっています'; }
     else syncSt.error = e.message || '通信できませんでした';
     if (manual) toast(syncSt.error, 2600);
   } finally {
@@ -518,7 +519,8 @@ function refreshChrome() {
   if (!storageOK) h += `<div class="banner err">この開き方ではデータを保存できません。通常のブラウザで開き直してください。</div>`;
   if (!API_URL) h += `<div class="banner err">サーバーURLが設定されていません（config.js）。記録はこの端末にだけ保存されます。</div>`;
   if (!registered() && state.view !== 'mydata') h += `<button class="banner" onclick="go('mydata')">はじめにマイデータでプレイヤー登録をしてください ›</button>`;
-  if (syncSt.authError && state.view !== 'mydata') h += `<button class="banner err" onclick="go('mydata')">引き継ぎコードが無効です。マイデータで引き継ぎをやり直してください ›</button>`;
+  if (syncSt.authError && state.view !== 'mydata') h += `<button class="banner err" onclick="go('mydata')">この端末のログインが無効になっています。マイデータでログインし直してください ›</button>`;
+  else if (pwNagDue()) h += `<div class="banner soft pwnag"><button class="pwnag-go" onclick="go('mydata')">🔑 パスワードを設定しておくと、ブラウザのデータが消えても自分でログインし直せます。マイデータで設定 ›</button><button class="pwnag-x" onclick="pwNagLater()" title="3日後にまたお知らせします">あとで</button></div>`;
   else if (API_URL && n && syncSt.error && !syncSt.running) h += `<button class="banner soft" onclick="runSync(true)">📡 未送信が${n}件あります（${esc(syncSt.error)}）。タップで再送 ›</button>`;
   $('#banners').innerHTML = h;
 }
@@ -1567,9 +1569,113 @@ function delGroup(title) {
   save(); toast('削除しました'); closeForm(null); scheduleSync();
 }
 
+/* ===================== ログイン（v2.24：パスワード・端末ごとの合鍵・復旧コード） ===================== */
+const PW_MIN = 8;
+/** この端末の名前（ログイン中の端末一覧に出す） */
+function devLabel() {
+  const u = navigator.userAgent || '';
+  const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android'
+    : /Windows/.test(u) ? 'Windows' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : '';
+  const br = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : '';
+  return [os, br].filter(Boolean).join('・') || 'この端末';
+}
+const pwField = (id, label, ph) => `<label>${label}</label><div class="pwbox"><input id="${id}" type="password" autocomplete="${/new/i.test(id) || id === 'rpw' ? 'new-password' : 'current-password'}" placeholder="${ph || ''}"><button type="button" class="pweye" data-eye="${id}" title="表示する">👁</button></div>`;
+function bindPwEyes() { document.querySelectorAll('[data-eye]').forEach(b => b.onclick = () => { const i = document.getElementById(b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; }); }
+const idFilter = el => { if (el) el.oninput = () => { const v = el.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 12); if (v !== el.value) el.value = v; }; };
+/** ログインできたときの共通処理（記録を取り込み、同期を始める） */
+async function afterLogin(id, token, player, msg) {
+  db.player.id = id; db.player.token = token; db.player.name = (player && player.name) || id; db.player.hasPw = !!(player && player.hasPw);
+  db.cursor = null; db.fullAt = null;
+  try { const r = await api('getMine', { playerId: id, token }); mergeMine(r.records); db.records.forEach(x => { x._seen = x.status; }); } catch (e) {}
+  claimLocalSongs(); syncSt.authError = false; save();
+  toast(msg); render(); runSync(false);
+}
+async function doLogin() {
+  const id = ($('#lid') || {}).value || db.player.id, pw = $('#lpw').value;
+  if (!id || !pw) { alert('プレイヤーIDとパスワードを入力してください。'); return; }
+  const btn = $('#loginBtn'); btn.disabled = true; btn.textContent = 'ログイン中…';
+  try { const r = await api('login', { playerId: id, password: pw, label: devLabel() }); await afterLogin(id, r.token, r.player, 'ログインしました'); }
+  catch (e) { alert(e.message); btn.disabled = false; btn.textContent = 'ログイン'; }
+}
+async function doRecover() {
+  const id = $('#rid').value, code = $('#rcode').value.trim(), pw = $('#rpw').value, pw2 = $('#rpw2').value;
+  if (!id || !code) { alert('プレイヤーIDと復旧コードを入力してください。'); return; }
+  if (pw.length < PW_MIN) { alert(`新しいパスワードは${PW_MIN}文字以上にしてください。`); return; }
+  if (pw !== pw2) { alert('確認用のパスワードが一致しません。'); return; }
+  const btn = $('#recBtn'); btn.disabled = true; btn.textContent = '確認中…';
+  try { const r = await api('recover', { playerId: id, code, password: pw, label: devLabel() }); await afterLogin(id, r.token, r.player, '新しいパスワードを設定してログインしました'); }
+  catch (e) { alert(e.message); btn.disabled = false; btn.textContent = 'パスワードを設定してログイン'; }
+}
+async function doSetPw() {
+  const cur = $('#cpw') ? $('#cpw').value : '', pw = $('#npw').value, pw2 = $('#npw2').value, others = $('#pwOthers') && $('#pwOthers').checked;
+  if (db.player.hasPw && !cur) { alert('今のパスワードを入力してください。'); return; }
+  if (pw.length < PW_MIN) { alert(`パスワードは${PW_MIN}文字以上にしてください。`); return; }
+  if (pw !== pw2) { alert('確認用のパスワードが一致しません。'); return; }
+  const btn = $('#pwBtn'); btn.disabled = true;
+  try {
+    await api('setPassword', { playerId: db.player.id, token: db.player.token, currentPassword: cur, password: pw, logoutOthers: !!others });
+    const first = !db.player.hasPw; db.player.hasPw = true; save();
+    toast(first ? 'パスワードを設定しました' : 'パスワードを変更しました'); render();
+  } catch (e) { alert(e.message); btn.disabled = false; }
+}
+/** ログイン中の端末の一覧（マイデータを開いたときに読み込む） */
+async function loadSessions() {
+  const box = $('#sessBox'); if (!box) return;
+  try {
+    const r = await api('listSessions', { playerId: db.player.id, token: db.player.token });
+    if (typeof r.hasPw === 'boolean' && r.hasPw !== !!db.player.hasPw) { db.player.hasPw = r.hasPw; save(); render(); return; }
+    box.innerHTML = r.sessions.map(s => `<div class="sess${s.current ? ' cur' : ''}"><div><b>${esc(s.label)}</b>${s.current ? '<span class="badge">この端末</span>' : ''}
+        <div class="muted">ログイン ${s.createdAt ? fmtDate(s.createdAt) : '—'}${s.lastUsedAt ? `・最後に使用 ${fmtDate(s.lastUsedAt)}` : ''}</div></div>
+        ${s.current ? '' : `<button class="btn sub small" data-revoke="${esc(s.id)}">ログアウトさせる</button>`}</div>`).join('')
+      + (r.sessions.filter(s => !s.current).length ? `<button class="btn sub small" data-revoke="others" style="margin-top:6px">この端末以外をすべてログアウト</button>` : '');
+    box.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => {
+      if (!confirm(b.dataset.revoke === 'others' ? 'この端末以外をすべてログアウトさせますか？' : 'この端末をログアウトさせますか？\nその端末では、もう一度ログインが必要になります。')) return;
+      b.disabled = true;
+      try { await api('revokeSession', { playerId: db.player.id, token: db.player.token, sessionId: b.dataset.revoke }); toast('ログアウトさせました'); loadSessions(); }
+      catch (e) { alert(e.message); b.disabled = false; }
+    });
+  } catch (e) { box.innerHTML = `<div class="muted">${syncSt.authError ? '' : '端末の一覧を読み込めませんでした（' + esc(e.message) + '）'}</div>`; }
+}
+/** パスワード設定のお知らせ（パスワード未設定の人に3日おき） */
+const PW_NAG_DAYS = 3;
+const pwNagDue = () => API_URL && registered() && !syncSt.authError && db.player.token && db.player.hasPw === false && Date.now() - (db.player.pwNagAt || 0) > PW_NAG_DAYS * 86400000;
+function pwNagLater() { db.player.pwNagAt = Date.now(); save(); refreshChrome(); }
+
 /* ===================== マイデータ画面 ===================== */
 function viewMyData() {
   const recN = activeRecs().length, n = pendingCount();
+  const loginCard = (title, note, withId) => `<div class="card">
+    <h2>${title}</h2><div class="muted">${note}</div>
+    ${withId ? `<label>プレイヤーID</label><input id="lid" maxlength="12" autocapitalize="off" autocomplete="username" autocorrect="off" spellcheck="false">` : ''}
+    ${pwField('lpw', 'パスワード')}
+    <button class="btn" id="loginBtn">ログイン</button>
+    <details class="subbox"><summary>引き継ぎコードで引き継ぐ（パスワード未設定の人）</summary>
+      <div class="muted">以前の端末の「マイデータ」に表示される引き継ぎコードを入力すると、記録がこの端末に戻ります。</div>
+      <label>プレイヤーID</label><input id="tid" maxlength="12" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" value="${withId ? '' : esc(db.player.id)}">
+      <label>引き継ぎコード</label><input id="tcode" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button class="btn sub" id="takeBtn">引き継ぐ</button></details>
+    <details class="subbox"><summary>パスワードを忘れた・コードが分からない（復旧コード）</summary>
+      <div class="muted">管理者に「復旧コード」の発行を頼んでください（8文字・発行から24時間有効）。記録はそのまま残ります。</div>
+      <label>プレイヤーID</label><input id="rid" maxlength="12" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" value="${withId ? '' : esc(db.player.id)}">
+      <label>復旧コード</label><input id="rcode" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
+      ${pwField('rpw', `新しいパスワード（${PW_MIN}文字以上）`)}${pwField('rpw2', '新しいパスワード（確認）')}
+      <button class="btn sub" id="recBtn">パスワードを設定してログイン</button></details>
+  </div>`;
+  const pwCard = () => `<div class="card" id="pwCard">
+    <h2>パスワードとログイン</h2>
+    ${db.player.hasPw ? `<div class="muted">パスワードは設定済みです。別の端末では「プレイヤーID＋パスワード」でログインできます。</div>
+      <details class="subbox"><summary>パスワードを変更する</summary>${pwField('cpw', '今のパスワード')}${pwField('npw', `新しいパスワード（${PW_MIN}文字以上）`)}${pwField('npw2', '新しいパスワード（確認）')}
+        <label class="chkline"><input type="checkbox" id="pwOthers"> ほかの端末をすべてログアウトさせる</label>
+        <button class="btn" id="pwBtn">変更する</button></details>`
+    : `<div class="pwwarn">🔑 パスワードが未設定です。設定しておくと、ブラウザのデータが消えたときや別の端末でも「プレイヤーID＋パスワード」でログインできます。</div>
+      ${pwField('npw', `パスワード（${PW_MIN}文字以上）`)}${pwField('npw2', 'パスワード（確認）')}
+      <button class="btn" id="pwBtn">パスワードを設定する</button>`}
+    <h3>ログイン中の端末</h3><div id="sessBox"><div class="muted">読み込み中…</div></div>
+    <h3>引き継ぎコード</h3>
+    <div class="muted">この端末の合鍵です。パスワードを使わずに別の端末へ引き継ぐときにも使えます。他人に教えないでください。</div>
+    <div class="row" style="margin-top:6px"><button class="btn sub small" id="showCode">表示する</button><button class="btn sub small" id="copyCode">コピー</button></div>
+    <div id="codeBox" class="code hidden">${esc(db.player.token)}</div>
+  </div>`;
   const regCard = registered() ? `
   <div class="card">
     <h2>プレイヤー情報</h2>
@@ -1577,28 +1683,20 @@ function viewMyData() {
     <label>表示名（ランキング表示用）</label>
     <input id="pname" value="${esc(db.player.name)}" maxlength="20" autocomplete="off">
     <button class="btn" id="nameSave">表示名を保存</button>
-    ${API_URL ? `<h3>引き継ぎコード</h3>
-    <div class="muted">機種変更などで別の端末から使うときに必要です。他人に教えないでください。</div>
-    <div class="row" style="margin-top:6px"><button class="btn sub small" id="showCode">表示する</button><button class="btn sub small" id="copyCode">コピー</button></div>
-    <div id="codeBox" class="code hidden">${esc(db.player.token)}</div>` : ''}
-  </div>` : `
+  </div>
+  ${API_URL ? (syncSt.authError ? loginCard('ログインし直してください', `この端末のログインが無効になっています（ほかの端末からログアウトされた、または管理者がリセットした場合など）。@${esc(db.player.id)} のパスワードでログインし直してください。`, false) : pwCard()) : ''}` : `
   <div class="card">
     <h2>プレイヤー登録</h2>
-    <div class="muted">はじめて使う端末で一度だけ行います。${API_URL ? '登録には通信が必要です。' : ''}</div>
+    <div class="muted">はじめて使う人だけ行います。${API_URL ? '登録には通信が必要です。' : ''}</div>
     <label>プレイヤーID（半角英小文字・数字・_、最大12文字。あとから変更できません）</label>
-    <input id="pid" maxlength="12" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" value="${esc(db.player.id)}">
+    <input id="pid" maxlength="12" autocapitalize="off" autocomplete="username" autocorrect="off" spellcheck="false" value="${esc(db.player.id)}">
     <label>表示名（ランキング表示用、あとから変更できます）</label>
     <input id="pname" maxlength="20" autocomplete="off" value="${esc(db.player.name)}">
+    ${API_URL ? pwField('npw', `パスワード（${PW_MIN}文字以上）`) + pwField('npw2', 'パスワード（確認）')
+      + `<div class="muted">ブラウザのデータが消えたときや別の端末では、プレイヤーIDとこのパスワードでログインします。忘れないように控えてください。</div>` : ''}
     <button class="btn" id="regBtn">登録する</button>
   </div>
-  ${API_URL ? `<div class="card">
-    <h2>別の端末から引き継ぐ</h2>
-    <div class="muted">以前の端末の「マイデータ」に表示される引き継ぎコードを入力すると、記録がこの端末に戻ります。</div>
-    <label>プレイヤーID</label><input id="tid" maxlength="12" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
-    <label>引き継ぎコード</label><input id="tcode" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
-    <button class="btn sub" id="takeBtn">引き継ぐ</button>
-    <div class="muted" style="margin-top:6px">コードが分からない場合は、管理者にリセットを依頼してから同じIDで登録し直してください。</div>
-  </div>` : ''}`;
+  ${API_URL ? loginCard('すでに登録している人はログイン', '以前の端末で登録したプレイヤーIDとパスワードでログインすると、記録がこの端末に戻ります。', true) : ''}`;
 
   $('#view').innerHTML = regCard + `
   ${API_URL ? `<div class="card">
@@ -1627,16 +1725,18 @@ function viewMyData() {
       $('#showCode').onclick = () => $('#codeBox').classList.toggle('hidden');
       $('#copyCode').onclick = () => copyText(`ID: ${db.player.id}\n引き継ぎコード: ${db.player.token}`);
     }
+    if ($('#pwBtn')) $('#pwBtn').onclick = doSetPw;
+    if ($('#sessBox')) loadSessions();
   } else {
-    const pid = $('#pid');
-    pid.oninput = () => { const v = pid.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 12); if (v !== pid.value) pid.value = v; };
+    idFilter($('#pid'));
     $('#regBtn').onclick = doRegister;
-    if ($('#takeBtn')) {
-      const tid = $('#tid');
-      tid.oninput = () => { const v = tid.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 12); if (v !== tid.value) tid.value = v; };
-      $('#takeBtn').onclick = doTakeover;
-    }
   }
+  ['lid', 'tid', 'rid'].forEach(k => idFilter($('#' + k)));
+  if ($('#loginBtn')) $('#loginBtn').onclick = doLogin;
+  if ($('#takeBtn')) $('#takeBtn').onclick = doTakeover;
+  if ($('#recBtn')) $('#recBtn').onclick = doRecover;
+  if ($('#rcode')) $('#rcode').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  bindPwEyes();
   if ($('#syncBtn')) $('#syncBtn').onclick = () => runSync(true);
   $('#optRankPlus').onchange = e => { setRankPlus(e.target.checked); toast(e.target.checked ? '細分を表示します' : '本家の8段階で表示します'); };
   $('#exFile').onclick = () => {
@@ -1658,14 +1758,17 @@ async function doRegister() {
   if (!API_URL) {
     db.player.id = id; db.player.name = name; claimLocalSongs(); save(); toast('この端末に登録しました'); render(); return;
   }
+  const pw = $('#npw').value, pw2 = $('#npw2').value;
+  if (pw.length < PW_MIN) { alert(`パスワードは${PW_MIN}文字以上にしてください。`); return; }
+  if (pw !== pw2) { alert('確認用のパスワードが一致しません。'); return; }
   const btn = $('#regBtn'); btn.disabled = true; btn.textContent = '登録中…';
   try {
-    const r = await api('register', { playerId: id, name, deviceId: db.player.deviceId });
-    db.player.id = id; db.player.name = name || id; db.player.token = r.token; db.cursor = null; db.fullAt = null;
+    const r = await api('register', { playerId: id, name, deviceId: db.player.deviceId, password: pw, label: devLabel() });
+    db.player.id = id; db.player.name = name || id; db.player.token = r.token; db.player.hasPw = true; db.cursor = null; db.fullAt = null;
     claimLocalSongs(); syncSt.authError = false; save();
     toast('登録しました'); render(); runSync(false);
   } catch (e) {
-    alert(e.code === 'taken' ? 'このIDはすでに使われています。\n別のIDにするか、以前の端末の記録を使う場合は「別の端末から引き継ぐ」を使ってください。' : e.message);
+    alert(e.code === 'taken' ? 'このIDはすでに使われています。\n別のIDにするか、以前に登録したIDなら下の「ログイン」を使ってください。' : e.message);
     btn.disabled = false; btn.textContent = '登録する';
   }
 }
@@ -1677,7 +1780,7 @@ async function doTakeover() {
   const btn = $('#takeBtn'); btn.disabled = true; btn.textContent = '確認中…';
   try {
     const r = await api('getMine', { playerId: id, token: code });
-    db.player.id = id; db.player.token = code; db.player.name = (r.player && r.player.name) || id; db.cursor = null; db.fullAt = null;
+    db.player.id = id; db.player.token = code; db.player.name = (r.player && r.player.name) || id; db.player.hasPw = !!(r.player && r.player.hasPw); db.cursor = null; db.fullAt = null;
     mergeMine(r.records); db.records.forEach(x => { x._seen = x.status; }); claimLocalSongs(); syncSt.authError = false; save();
     toast(`引き継ぎました（記録${(r.records || []).length}件）`); render(); runSync(false);
   } catch (e) {

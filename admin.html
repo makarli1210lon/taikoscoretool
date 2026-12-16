@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>太鼓スコア記録 管理者</title>
-<link rel="stylesheet" href="style.css?v=2.21">
+<link rel="stylesheet" href="style.css?v=2.24">
 <style>
   main{padding-bottom:40px}
   .evrow{display:flex;justify-content:space-between;gap:10px;align-items:center}
@@ -26,10 +26,10 @@
 <header><h1>太鼓スコア記録 管理者</h1><div class="who"><div id="who"></div><span class="pill tap" id="reload">再読み込み</span></div></header>
 <main class="wide"><div id="banners"></div><div id="view"></div></main>
 <div class="toast" id="toast"></div>
-<script src="config.js?v=2.21"></script>
-<script src="common.js?v=2.21"></script>
-<script src="dan.js?v=2.21"></script>
-<script src="dan-admin.js?v=2.21"></script>
+<script src="config.js?v=2.24"></script>
+<script src="common.js?v=2.24"></script>
+<script src="dan.js?v=2.24"></script>
+<script src="dan-admin.js?v=2.24"></script>
 <script>
 'use strict';
 const KEY_LS = 'taikoAdminKey';
@@ -39,6 +39,7 @@ let D = null; // { players, songs, records, events, results, photoFolderUrl, ver
 const st = { tab: 'rank', rankMode: 'event', rankEvent: '', rankChart: '', detail: null, eventForm: null, evQ: '',
   songForm: null, songQ: '', songGenre: '', songSort: 'title',
   songF: { course: 'all', chk: new Set(), open: false }, // 楽曲リストの絞り込み
+  ilPend: new Map(), // その場で編集：保存していない入力
   dataPlayer: '', dataQ: '', dataFlag: 'need', backups: null };
 const photoCache = new Map();
 const TABS = [['rank', '🏆 ランキング'], ['events', '📅 大会'], ['songs', '🎵 楽曲'], ['players', '👤 プレイヤー'], ['data', '🗂 スコアデータ'], ['dan', '🏯 段位道場データ'], ['manage', '⚙ 管理']];
@@ -86,7 +87,7 @@ function render() {
   if (dups.length) $('#banners').innerHTML += `<div class="banner err">⚠ 同じ曲名・コースの譜面が重複しています：${dups.map(x => esc(songName(x))).join('、')}。大会ではまとめて扱いますが、「楽曲」で片方を削除して整理してください（記録はそのまま数えられます）。</div>`;
   const need = recs().filter(needsCheck).length;
   $('#view').innerHTML = `<div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${st.tab === k ? 'on' : ''}">${l}${k === 'data' && need ? ` <span class="badge" style="color:#fff;border-color:#fff">${need}</span>` : ''}</button>`).join('')}</div><div id="tabBody"></div>`;
-  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { st.tab = b.dataset.tab; st.detail = null; render(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (st.tab === 'songs' && b.dataset.tab !== 'songs' && !ilLeaveOk()) return; st.tab = b.dataset.tab; st.detail = null; render(); window.scrollTo(0, 0); });
   ({ rank: viewRank, events: viewEvents, songs: viewSongs, players: viewPlayers, data: viewData, dan: viewDanData, manage: viewManage })[st.tab]();
 }
 function viewLogin() {
@@ -604,7 +605,7 @@ function viewSongs() {
     <span class="btn sub small filebtn">📥 楽曲JSONを一括取り込み<input type="file" id="sImp" accept=".json,application/json"></span>
     <button class="btn sub small" id="sExp">📤 楽曲リストを書き出す</button></div>`) + `
   <div class="card"><h2>楽曲リスト（${gm.size}曲・${D.songs.filter(s => !s.deleted).length}譜面）</h2>
-    ${sortBar(st)}
+    ${sortBar(st, { recs: '記録数の多い順' })}
     ${songFilterHtml()}
     <div class="muted" style="margin-top:6px">難易度を押すと編集（攻略・動画リンクもここで設定）、「＋」で難易度追加。👤はプレイヤーが追加した譜面です。</div>
     <div id="songList" class="list" style="margin-top:10px"></div></div>`;
@@ -620,14 +621,15 @@ function viewSongs() {
 }
 function renderSongList() {
   const cnt = new Map(); recs().forEach(r => { if (r.songId) cnt.set(r.songId, (cnt.get(r.songId) || 0) + 1); });
-  const all = filterSortGroups(groupMap(), st.songQ, st.songGenre, st.songSort);
+  const all = filterSortGroups(groupMap(), st.songQ, st.songGenre, st.songSort === 'recs' ? 'title' : st.songSort);
+  if (st.songSort === 'recs') { const n = g => g.charts.reduce((a, c) => a + (cnt.get(c.id) || 0), 0); all.sort((x, y) => n(y) - n(x)); }
   // 絞り込み：選んだ難易度の譜面のうち、チェックした条件をすべて満たすものがある曲だけ
   const F = st.songF, on = F.course !== 'all' || F.chk.size > 0;
   const hitOf = g => g.charts.filter(c => !c.deleted && courseIn(F.course, c.course) && [...F.chk].every(k => SONG_CHECKS[k].test(c, g, cnt)));
   const hits = new Map(); const gs = on ? all.filter(g => { const h = hitOf(g); if (h.length) hits.set(g.title, new Set(h.map(c => c.id))); return h.length; }) : all;
   $('#sfCount').textContent = on ? `${gs.length}曲が該当` : '';
   if (inlineMode()) { renderInlineList(gs.slice(0, 300), hits, cnt, gs.length); return; }
-  $('#songList').innerHTML = gs.slice(0, 300).map(g => {
+  $('#songList').innerHTML = (ilDirtyN() ? ilBarHtml(false) : '') + gs.slice(0, 300).map(g => {
     const n = g.charts.reduce((a, c) => a + (cnt.get(c.id) || 0), 0);
     const byPlayer = g.charts.filter(c => c.createdBy && c.createdBy !== 'admin');
     const links = g.charts.filter(c => c.wikiUrl || c.videoUrl).length;
@@ -635,6 +637,7 @@ function renderSongList() {
     return `<div class="item" data-t="${esc(g.title)}"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start">${songHead(g, extra)}
       <button type="button" class="btn sub small" data-group="1">曲情報</button></div>${courseButtons(g, null, 'list', { hit: hits.get(g.title) })}</div>`;
   }).join('') + (gs.length > 300 ? `<div class="muted">ほか${gs.length - 300}曲は絞り込んでください</div>` : '') || '<div class="muted">楽曲がありません。</div>';
+  if (ilDirtyN()) { ilBindBar(); ilRefreshBar(); }
   document.querySelectorAll('#songList .item[data-t]').forEach(item => {
     const title = item.dataset.t;
     const open = f => { st.songForm = f; render(); window.scrollTo(0, 0); };
@@ -659,52 +662,124 @@ const SONG_CHECKS = {
   est:   { label: '推定スコアランクを使用している（極スコアが空）', test: c => { const k = kiwamiOf(c); return !!(k && k.est); } },
   user:  { label: '管理者以外が追加', test: c => !!c.createdBy && c.createdBy !== 'admin' }
 };
-/* ----- その場で編集（スコアランク・初項・最大コンボの条件だけを選んでいるとき） ----- */
+/* ----- その場で編集（スコアランク・初項・最大コンボの条件だけを選んでいるとき） -----
+   入力途中の値は st.ilPend（譜面ID → { 項目: 入力した文字 }）に残すので、絞り込みを変えても消えない。
+   タブを移る・ページを閉じるときは、保存していない変更があれば確認する。 */
 const INLINE_CHECKS = new Set(['rk', 'calc', 'est', 'combo']);
 const inlineMode = () => st.songF.chk.size > 0 && [...st.songF.chk].every(k => INLINE_CHECKS.has(k));
 const IL_FIELDS = [['shoko', '初項', 'numeric', 1], ['maxCombo', '最大コンボ', 'numeric', 1], ['kiwami', '極スコア', 'numeric', 0], ['balloon', '風船', 'numeric', 0], ['rollSec', '連打秒数', 'decimal', 0]];
+const IL_KEYS = IL_FIELDS.map(f => f[0]);
 function ilFields() { return IL_FIELDS.filter(f => !f[3] || st.songF.chk.has('combo')); }
+/** 入力した文字 → 値（空は null、不正は undefined） */
+function ilParse(k, t) {
+  t = String(t ?? '').trim(); if (t === '') return null;
+  const n = Number(t); if (!isFinite(n) || n < 0) return undefined;
+  const v = k === 'rollSec' ? Math.round(n * 100) / 100 : Math.round(n);
+  return k === 'kiwami' && v === 0 ? null : v;
+}
+/** 保存していない変更（譜面ごと）：{ c, v（変更後の値）, bad } */
+function ilChanges() {
+  const out = [];
+  st.ilPend.forEach((raw, id) => { const c = getSong(id); if (!c) return; const v = {}; let bad = false;
+    Object.entries(raw).forEach(([k, t]) => { const x = ilParse(k, t); if (x === undefined) bad = true; else v[k] = x; });
+    if (Object.keys(v).some(k => (v[k] ?? null) !== (c[k] ?? null)) || bad) out.push({ c, v, bad }); });
+  return out;
+}
+const ilDirtyN = () => ilChanges().length;
+/** 画面を離れてよいか（保存していない変更があれば確認し、離れるなら破棄する） */
+function ilLeaveOk() {
+  const n = ilDirtyN(); if (!n) { st.ilPend.clear(); return true; }
+  if (!confirm(`保存していない変更が ${n} 譜面あります。破棄して移動しますか？`)) return false;
+  st.ilPend.clear(); return true;
+}
+window.addEventListener('beforeunload', e => { if (st.ilPend && ilDirtyN()) { e.preventDefault(); e.returnValue = ''; } });
+/** 極スコアの簡易チェック：天井（初項×最大コンボ）以上で、下2桁が天井と同じはず */
+function kiwamiWarn(kw, shoko, combo) {
+  if (!kw || !shoko || !combo) return '';
+  const top = shoko * combo;
+  if (kw < top) return `天井（${fmtN(top)}）より小さい値です`;
+  if (kw % 100 !== top % 100) return `下2桁が天井（${fmtN(top)}）と合いません`;
+  return '';
+}
+/** 貼り付けた文字から数値を取り出す（1,003,700 のような桁区切りや「秒」「打」は無視） */
+function pasteNums(text) {
+  return String(text || '').replace(/(\d),(?=\d{3})/g, '$1').split(/[\s\t\n\r,、／/|｜]+/)
+    .map(t => t.replace(/[秒打点sx×]+$/i, '')).filter(t => /^\d+(\.\d+)?$/.test(t));
+}
+function ilBarHtml(inline) {
+  return `<div class="ilbar${inline ? '' : ' away'}"><button type="button" class="btn small" id="ilAll" disabled>変更をまとめて保存</button>
+    ${inline ? '' : '<button type="button" class="btn sub small" id="ilDrop">変更を破棄</button>'}<span class="muted" id="ilMsg"></span></div>`;
+}
 function renderInlineList(gs, hits, cnt, total) {
   const fs = ilFields();
-  $('#songList').innerHTML = `<div class="ilbar"><button type="button" class="btn small" id="ilAll" disabled>変更をまとめて保存</button><span class="muted" id="ilMsg"></span></div>`
-    + gs.map(g => `<div class="item ilsong"${gcStyle(g.genre)}>${songHead(g, '')}
+  const val = (c, k) => { const p = st.ilPend.get(c.id); return p && k in p ? p[k] : c[k] != null ? String(c[k]) : ''; };
+  const linkBtns = c => (c.wikiUrl ? `<a class="illk" href="${esc(c.wikiUrl)}" target="_blank" rel="noopener" title="Wiki を開く">🔗Wiki</a>` : '')
+    + (c.videoUrl ? `<a class="illk" href="${esc(c.videoUrl)}" target="_blank" rel="noopener" title="動画を開く">▶動画</a>` : '');
+  $('#songList').innerHTML = ilBarHtml(true)
+    + gs.map(g => `<div class="item ilsong"${gcStyle(g.genre)}>${songHead(g, `<span class="meta">記録${g.charts.reduce((a, c) => a + (cnt.get(c.id) || 0), 0)}件</span>`)}
       ${g.charts.filter(c => hits.get(g.title) && hits.get(g.title).has(c.id)).sort((x, y) => courseIdx(x.course) - courseIdx(y.course)).map(c => { const br = brList(c).length > 0;
-        return `<div class="ilrow cc-${c.course}" data-id="${esc(c.id)}"><span class="ilc">${cicon(c.course)}<b>★${c.level}</b>${brMark(c)}</span>
+        return `<div class="ilrow cc-${c.course}" data-id="${esc(c.id)}"><span class="ilc">${cicon(c.course)}<b>★${c.level}</b>${brMark(c)}<span class="ilrc">${cnt.get(c.id) ? `記録${cnt.get(c.id)}` : ''}</span></span>
         <span class="ilf">${fs.map(([k, l, im]) => k === 'maxCombo' && br ? `<label class="ilx"><small>${l}</small><span class="muted">分岐あり（難易度ボタンから）</span></label>`
-          : `<label><small>${l}</small><input type="number" inputmode="${im}" min="0"${im === 'decimal' ? ' step="0.01"' : ''} data-k="${k}" value="${c[k] != null ? esc(c[k]) : ''}"></label>`).join('')}</span>
-        <span class="ilp"></span><button type="button" class="btn sub small" data-save disabled>保存</button></div>`; }).join('')}</div>`).join('')
-    + (total > gs.length ? `<div class="muted">ほか${total - gs.length}曲は絞り込んでください</div>` : '') || '<div class="muted">該当する譜面がありません。</div>';
-  const rowVals = row => { const c = getSong(row.dataset.id), v = {};
-    row.querySelectorAll('[data-k]').forEach(i => { const k = i.dataset.k, t = i.value.trim();
-      v[k] = t === '' ? null : k === 'rollSec' ? Math.round(Number(t) * 100) / 100 : Math.round(Number(t));
-      if (v[k] != null && !(isFinite(v[k]) && v[k] >= 0)) v[k] = undefined; if (k === 'kiwami' && v[k] === 0) v[k] = null; });
-    return { c, v, dirty: Object.keys(v).some(k => (v[k] ?? null) !== (c[k] ?? null)), bad: Object.values(v).some(x => x === undefined) }; };
-  const preview = row => { const { c, v, dirty, bad } = rowVals(row);
-    const k = bad ? null : kiwamiOf({ ...c, ...v });
-    row.querySelector('.ilp').innerHTML = bad ? '<span class="ilng">数値が正しくありません</span>' : k ? `${k.est ? '推定 ' : '極 '}<b class="num">${fmtN(k.score)}</b>` : `<span class="ilng">${(v.shoko ?? c.shoko) && (v.maxCombo ?? c.maxCombo) ? '計算できません' : '初項・最大コンボが空のため計算できません'}</span>`;
-    row.classList.toggle('dirty', dirty); row.querySelector('[data-save]').disabled = !dirty || bad; };
-  const refreshAll = () => { const rows = [...document.querySelectorAll('.ilrow.dirty')].filter(r => !rowVals(r).bad);
-    const songs = new Set(rows.map(r => getSong(r.dataset.id).title));
-    const b = $('#ilAll'); b.disabled = !rows.length; b.textContent = rows.length ? `${songs.size}曲（${rows.length}譜面）の変更をまとめて保存` : '変更をまとめて保存'; };
-  const save = async rows => {
-    const list = rows.map(r => { const { c, v } = rowVals(r); return { ...c, ...v }; });
-    rows.forEach(r => r.querySelector('[data-save]').disabled = true); $('#ilAll').disabled = true;
-    try {
-      const res = await api('adminSaveSongs', { adminKey, songs: list }, 60000);
-      res.songs.forEach(s => { const i = D.songs.findIndex(x => x.id === s.id); if (i >= 0) D.songs[i] = s; else D.songs.push(s); });
-      if (res.version) D.version = res.version;
-      rows.forEach(r => { preview(r); r.classList.add('saved'); r.querySelector('.ilp').insertAdjacentHTML('beforeend', ' <span class="ilok">保存しました</span>'); });
-      toast(`${res.songs.length}譜面を保存しました`);
-    } catch (e) { toast(e.message, 3000); rows.forEach(preview); }
-    refreshAll();
-  };
+          : `<label><small>${l}</small><input type="text" inputmode="${im}" data-k="${k}" value="${esc(val(c, k))}" autocomplete="off"></label>`).join('')}</span>
+        <span class="ilp"></span><span class="ilact">${linkBtns(c)}<button type="button" class="btn sub small" data-save disabled>保存</button></span></div>`; }).join('')}</div>`).join('')
+    + (total > gs.length ? `<div class="muted">ほか${total - gs.length}曲は絞り込んでください</div>` : '') || ilBarHtml(true) + '<div class="muted">該当する譜面がありません。</div>';
+  const rowState = row => { const c = getSong(row.dataset.id), v = {}; let bad = false;
+    row.querySelectorAll('[data-k]').forEach(i => { const x = ilParse(i.dataset.k, i.value); if (x === undefined) bad = true; else v[i.dataset.k] = x; });
+    return { c, v, bad, dirty: bad || Object.keys(v).some(k => (v[k] ?? null) !== (c[k] ?? null)) }; };
+  const preview = row => { const { c, v, dirty, bad } = rowState(row), m = { ...c, ...v };
+    const k = bad ? null : kiwamiOf(m), w = bad ? '' : kiwamiWarn(m.kiwami, m.shoko, m.maxCombo);
+    row.querySelector('.ilp').innerHTML = (bad ? '<span class="ilng">数値が正しくありません</span>'
+      : k ? `${k.est ? '推定 ' : '極 '}<b class="num">${fmtN(k.score)}</b>` : `<span class="ilng">${m.shoko && m.maxCombo ? '計算できません' : '初項・最大コンボが空のため計算できません'}</span>`)
+      + (w ? `<div class="ilwarn">⚠ ${w}</div>` : '');
+    row.classList.toggle('dirty', dirty); row.classList.toggle('warn', !!w); row.querySelector('[data-save]').disabled = !dirty || bad; };
+  const remember = row => { const raw = {}; row.querySelectorAll('[data-k]').forEach(i => { raw[i.dataset.k] = i.value; });
+    if (rowState(row).dirty) st.ilPend.set(row.dataset.id, raw); else st.ilPend.delete(row.dataset.id); };
   document.querySelectorAll('.ilrow').forEach(row => {
     preview(row);
-    row.querySelectorAll('[data-k]').forEach(i => i.oninput = () => { row.classList.remove('saved'); preview(row); refreshAll(); });
-    row.querySelector('[data-save]').onclick = () => save([row]);
+    const ins = [...row.querySelectorAll('[data-k]')];
+    ins.forEach((i, n) => {
+      i.oninput = () => { row.classList.remove('saved'); preview(row); remember(row); ilRefreshBar(); };
+      // Enter：次の欄へ。行の最後の欄なら、その行を保存して次の行へ
+      i.onkeydown = e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault();
+        if (n < ins.length - 1) { ins[n + 1].focus(); ins[n + 1].select(); return; }
+        const all = [...document.querySelectorAll('.ilrow')], next = all[all.indexOf(row) + 1];
+        if (!row.querySelector('[data-save]').disabled) ilSave([row.dataset.id]);
+        if (next) { const f = next.querySelector('[data-k]'); if (f) { f.focus(); f.select(); } } };
+      // 貼り付け：数値が2つ以上なら、この欄から右へ順に振り分ける
+      i.onpaste = e => { const nums = pasteNums((e.clipboardData || window.clipboardData).getData('text')); if (nums.length < 2) return;
+        e.preventDefault(); nums.slice(0, ins.length - n).forEach((t, j) => { ins[n + j].value = t; });
+        row.classList.remove('saved'); preview(row); remember(row); ilRefreshBar(); };
+    });
+    row.querySelector('[data-save]').onclick = () => ilSave([row.dataset.id]);
   });
-  $('#ilAll').onclick = () => save([...document.querySelectorAll('.ilrow.dirty')].filter(r => !rowVals(r).bad));
-  refreshAll();
+  ilBindBar(); ilRefreshBar();
+}
+/** まとめて保存のボタン（一覧に出ていない譜面の変更も含める） */
+function ilRefreshBar() {
+  const b = $('#ilAll'); if (!b) return;
+  const ch = ilChanges(), ok = ch.filter(x => !x.bad), songs = new Set(ok.map(x => x.c.title));
+  const shown = new Set([...document.querySelectorAll('.ilrow')].map(r => r.dataset.id)), hidden = ok.filter(x => !shown.has(x.c.id)).length;
+  b.disabled = !ok.length; b.textContent = ok.length ? `${songs.size}曲（${ok.length}譜面）の変更をまとめて保存` : '変更をまとめて保存';
+  $('#ilMsg').textContent = [hidden ? `うち${hidden}譜面は今の一覧に出ていません` : '', ch.length > ok.length ? `数値が正しくない譜面が${ch.length - ok.length}つあります` : ''].filter(Boolean).join('・');
+}
+function ilBindBar() {
+  if ($('#ilAll')) $('#ilAll').onclick = () => ilSave(ilChanges().filter(x => !x.bad).map(x => x.c.id));
+  if ($('#ilDrop')) $('#ilDrop').onclick = () => { if (confirm('保存していない変更を破棄しますか？')) { st.ilPend.clear(); renderSongList(); } };
+}
+async function ilSave(ids) {
+  const ch = ilChanges().filter(x => !x.bad && ids.includes(x.c.id)); if (!ch.length) return;
+  const rows = ids.map(id => document.querySelector(`.ilrow[data-id="${CSS.escape(id)}"]`)).filter(Boolean);
+  rows.forEach(r => r.querySelector('[data-save]').disabled = true); if ($('#ilAll')) $('#ilAll').disabled = true;
+  try {
+    const res = await api('adminSaveSongs', { adminKey, songs: ch.map(x => ({ ...x.c, ...x.v })) }, 60000);
+    res.songs.forEach(s => { const i = D.songs.findIndex(x => x.id === s.id); if (i >= 0) D.songs[i] = s; else D.songs.push(s); });
+    if (res.version) D.version = res.version;
+    ch.forEach(x => st.ilPend.delete(x.c.id));
+    rows.forEach(r => { r.classList.remove('dirty'); r.classList.add('saved'); r.querySelector('.ilp').insertAdjacentHTML('beforeend', ' <span class="ilok">保存しました</span>'); });
+    toast(`${res.songs.length}譜面を保存しました`);
+    if (!document.querySelector('.ilrow')) renderSongList();
+  } catch (e) { toast(e.message, 3000); rows.forEach(r => r.querySelector('[data-save]').disabled = false); }
+  ilRefreshBar();
 }
 function songFilterHtml() {
   const F = st.songF, n = (F.course !== 'all' ? 1 : 0) + F.chk.size;
@@ -939,21 +1014,42 @@ function viewPlayers() {
     ${dups.map(a => `<div>${a.map(id => `@${esc(id)}`).join('、')}</div>`).join('')}
     <div class="muted">家族や友人と端末を共有している場合もあるため、警告のみです。</div></div>` : ''}
   <div class="card"><h2>プレイヤー（${D.players.length}人）</h2>
-    <div class="tblwrap"><table class="rank"><tr><th>ID</th><th>表示名</th><th class="n">記録</th><th class="n">写真付き</th><th class="n">要確認</th><th>最終プレイ</th><th>端末ID</th><th></th></tr>
+    <div class="tblwrap"><table class="rank"><tr><th>ID</th><th>表示名</th><th class="n">記録</th><th class="n">写真付き</th><th class="n">要確認</th><th>最終プレイ</th><th>ログイン</th><th>端末ID</th><th></th></tr>
     ${ps.map(p => { const s = stat.get(p.id) || { n: 0, photo: 0, last: 0, need: 0 }; const dup = (byDev.get(p.deviceId) || []).length > 1;
       return `<tr><td>@${esc(p.id)}</td><td>${esc(p.name)}</td><td class="n">${s.n}</td><td class="n">${s.photo}</td>
       <td class="n">${s.need ? `<button class="btn sub small" data-pcheck="${esc(p.id)}">${s.need}件</button>` : '0'}</td>
       <td class="muted">${s.last ? fmtDate(new Date(s.last)) : '-'}</td>
+      <td>${p.registered ? `${p.hasPw ? '🔑' : '<span class="badge b-warn" title="パスワード未設定">PWなし</span>'} <span class="muted">${p.devices || 0}台</span>${p.recActive ? '<span class="badge" title="有効な復旧コードがあります">復旧中</span>' : ''}` : '<span class="badge b-warn">再登録待ち</span>'}</td>
       <td class="muted">${esc(p.deviceId || '-')}${dup ? '<span class="badge b-warn">重複</span>' : ''}</td>
-      <td>${p.registered ? `<button class="btn sub small" data-reset="${esc(p.id)}">引き継ぎリセット</button>` : '<span class="badge b-warn">再登録待ち</span>'}</td></tr>`; }).join('')}
+      <td class="pbtns"><button class="btn sub small" data-recov="${esc(p.id)}">復旧コード</button>${p.devices ? `<button class="btn sub small" data-kick="${esc(p.id)}">全端末ログアウト</button>` : ''}${p.registered ? `<button class="btn sub small" data-reset="${esc(p.id)}">リセット</button>` : ''}</td></tr>`; }).join('')}
     </table></div>
-    <div class="muted" style="margin-top:8px">「引き継ぎリセット」は、プレイヤーが引き継ぎコードを失くしたときに使います。リセット後、本人が同じIDで登録し直すと、過去の記録も引き継げます。</div>
+    <div class="muted" style="margin-top:8px">🔑＝パスワード設定済み、「〇台」＝ログイン中の端末の数。<br>
+      「復旧コード」：パスワードを忘れた・引き継ぎコードを失くしたプレイヤーに、使い捨てのコード（8文字・24時間有効）を発行します。本人がマイデータの「パスワードを忘れた」で入力すると、新しいパスワードを設定してログインでき、記録もそのまま戻ります。<br>
+      「全端末ログアウト」：端末を失くした・のっとりが疑われるときに、そのプレイヤーの全端末をログアウトさせます（パスワードは残ります）。<br>
+      「リセット」：パスワード・引き継ぎコード・全端末を無効にし、本人が同じIDで登録し直せるようにします（記録は残ります）。ふだんは復旧コードを使ってください。</div>
   </div>`;
   document.querySelectorAll('[data-pcheck]').forEach(b => b.onclick = () => { st.tab = 'data'; st.dataPlayer = b.dataset.pcheck; st.dataFlag = 'need'; render(); });
+  document.querySelectorAll('[data-recov]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.recov;
+    if (!confirm(`@${id} に復旧コードを発行しますか？\n（以前に発行したコードは使えなくなります）`)) return;
+    b.disabled = true;
+    try {
+      const r = await api('adminIssueRecovery', { adminKey, playerId: id });
+      const p = D.players.find(x => x.id === id); if (p) p.recActive = true;
+      const msg = `プレイヤーID：${id}\n復旧コード：${r.code}\n有効期限：${fmtDate(r.expiresAt)}まで\n\nマイデータ →「パスワードを忘れた・コードが分からない」で入力してください。`;
+      render(); setTimeout(() => { if (confirm(msg + '\n\n［OK］でこの内容をコピーします。')) copyText(msg); }, 50);
+    } catch (e) { toast(e.message, 3000); b.disabled = false; }
+  });
+  document.querySelectorAll('[data-kick]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.kick;
+    if (!confirm(`@${id} のすべての端末をログアウトさせますか？\n本人はパスワード（または復旧コード）でログインし直す必要があります。`)) return;
+    try { await api('adminRevokeSessions', { adminKey, playerId: id }); const p = D.players.find(x => x.id === id); if (p) { p.devices = 0; p.registered = !!p.hasPw; } toast('ログアウトさせました'); render(); }
+    catch (e) { toast(e.message, 3000); }
+  });
   document.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
     const id = b.dataset.reset;
-    if (!confirm(`@${id} の引き継ぎコードを無効にします。\n本人が同じIDで登録し直すまで、その端末からは送信できなくなります。よろしいですか？`)) return;
-    try { await api('adminResetPlayer', { adminKey, playerId: id }); const p = D.players.find(x => x.id === id); if (p) p.registered = false; toast('リセットしました'); render(); }
+    if (!confirm(`@${id} のパスワード・引き継ぎコード・全端末のログインを無効にします。\n本人が同じIDで登録し直すまで送信できなくなります（記録は残ります）。\n\nパスワードを忘れただけなら「復旧コード」を使ってください。よろしいですか？`)) return;
+    try { await api('adminResetPlayer', { adminKey, playerId: id }); const p = D.players.find(x => x.id === id); if (p) Object.assign(p, { registered: false, hasPw: false, devices: 0, recActive: false }); toast('リセットしました'); render(); }
     catch (e) { toast(e.message, 3000); }
   });
 }
